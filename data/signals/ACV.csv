@@ -1526,3 +1526,4 @@ date,close,score,signal,confidence,stop_loss,take_profit,position_pct,reasons
 2026-12-01,36500,-0.357,HOLD,36,34255,39868,0.0,"Giá dưới EMA20, EMA50, EMA200 | RSI14 = 37.5; MACD dưới đường tín hiệu | Khối lượng 0.5× TB20, chưa xác nhận"
 2026-12-02,35700,-0.357,HOLD,36,33486,39020,0.0,"Giá dưới EMA20, EMA50, EMA200 | RSI14 = 33.6; MACD dưới đường tín hiệu | Khối lượng 0.3× TB20, chưa xác nhận"
 2026-12-03,35400,-0.357,HOLD,36,33259,38612,0.0,"Giá dưới EMA20, EMA50, EMA200 | RSI14 = 32.3; MACD dưới đường tín hiệu | Khối lượng 0.7× TB20, chưa xác nhận"
+2026-12-04,35700,-0.357,HOLD,36,33569,38897,0.0,"Giá dưới EMA20, EMA50, EMA200 | RSI14 = 35.1; MACD dưới đường tín hiệu | Khối lượng 0.8× TB20, chưa xác nhận"

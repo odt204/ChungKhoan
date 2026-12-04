@@ -12,9 +12,9 @@
     "signal": "HOLD"
   },
   "HVN": {
-    "confidence": 43,
-    "date": "2026-12-03",
-    "notified_at": "2026-12-03T17:19:13+07:00",
-    "signal": "SELL"
+    "confidence": 14,
+    "date": "2026-12-04",
+    "notified_at": "2026-12-05T00:04:20+07:00",
+    "signal": "HOLD"
   }
 }
