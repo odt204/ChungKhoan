@@ -2,74 +2,110 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from vnsignal import indicators
-from vnsignal.config import load_config
-from vnsignal.signals.engine import SIGNAL_COLUMNS, classify, composite, generate, position_pct, position_shares
-
-CFG = load_config()
+from vnsignal.indicators import atr, ema, rsi
+from vnsignal.signals import BUY, HOLD, SELL, compute_signals, explain, latest_signal
 
 
-def trend_bars(n=300, drift=0.004, seed=1):
-    rng = np.random.default_rng(seed)
-    close = 10_000 * np.cumprod(1 + drift + rng.normal(0, 0.01, n))
-    return pd.DataFrame({
-        "date": pd.bdate_range("2022-01-03", periods=n).strftime("%Y-%m-%d"),
-        "open": close * 0.998, "high": close * 1.01, "low": close * 0.99, "close": close.round(),
-        "volume": rng.integers(500_000, 1_500_000, n),
-    })
+def _prices(closes, volumes=None, spread=0.01):
+    closes = np.asarray(closes, dtype=float)
+    n = len(closes)
+    dates = pd.bdate_range("2020-01-01", periods=n).strftime("%Y-%m-%d")
+    opens = np.concatenate([[closes[0]], closes[:-1]])
+    return pd.DataFrame(
+        {
+            "date": dates,
+            "open": opens,
+            "high": np.maximum(opens, closes) * (1 + spread),
+            "low": np.minimum(opens, closes) * (1 - spread),
+            "close": closes,
+            "volume": volumes if volumes is not None else np.full(n, 1000.0),
+        }
+    )
 
 
-def test_rsi_bounds_and_extremes():
-    up = pd.Series(np.arange(1, 50, dtype=float))
-    assert indicators.rsi(up).iloc[-1] == 100
-    r = indicators.rsi(trend_bars()["close"])
-    assert r.dropna().between(0, 100).all()
+def test_basic_indicators():
+    flat = pd.Series([10.0] * 30)
+    assert ema(flat, 20).iloc[-1] == pytest.approx(10.0)
+    assert ema(flat, 20).iloc[:19].isna().all()
+    rising = pd.Series(np.arange(1.0, 40.0))
+    assert rsi(rising, 14).iloc[-1] == pytest.approx(100.0)
+    falling = pd.Series(np.arange(40.0, 1.0, -1))
+    assert rsi(falling, 14).iloc[-1] == pytest.approx(0.0)
+    h, l, c = pd.Series([11.0] * 40), pd.Series([9.0] * 40), pd.Series([10.0] * 40)
+    assert atr(h, l, c, 14).iloc[-1] == pytest.approx(2.0)
 
 
-def test_atr_constant_range():
-    df = pd.DataFrame({"high": [110.0] * 30, "low": [100.0] * 30, "close": [105.0] * 30})
-    assert indicators.atr(df, 14).iloc[-1] == pytest.approx(10)
+def test_warmup_rows_are_hold_and_invalid():
+    frame = compute_signals(_prices(np.linspace(100, 200, 150)))
+    assert not frame["valid"].any()
+    assert (frame["action"] == HOLD).all()
+    assert explain(frame.iloc[-1])[0].startswith("Chưa đủ dữ liệu")
 
 
-def test_recent_cross_window():
-    a = pd.Series([0, 0, 2, 2, 2, 2, 0], dtype=float)
-    b = pd.Series([1] * 7, dtype=float)
-    assert list(indicators.recent_cross(a, b, 3)) == [0, 0, 1, 1, 1, 0, -1]
+def test_uptrend_breakout_with_volume_is_buy():
+    closes = np.linspace(100, 160, 260)
+    volumes = np.full(260, 1000.0)
+    volumes[-1] = 5000.0
+    closes[-1] = closes[-2] * 1.03
+    frame = compute_signals(_prices(closes, volumes))
+    last = frame.iloc[-1]
+    assert last["valid"]
+    assert last["score_trend"] == 1.0
+    assert last["score_breakout"] == 1.0
+    assert last["score_volume"] == 1.0
+    assert last["action"] == BUY
+    assert len(explain(last)) == 5
 
 
-def test_composite_and_classify():
-    scores = pd.DataFrame({"trend": [1.0, -1.0, 0.0], "momentum": [1.0, -0.5, 0.2]})
-    s = composite(scores, {"trend": 1, "momentum": 1})
-    assert list(s) == [1.0, -0.75, 0.1]
-    assert list(classify(s, 0.4, 0.4)) == ["BUY", "SELL", "HOLD"]
+def test_downtrend_breakdown_is_sell():
+    closes = np.linspace(200, 100, 260)
+    volumes = np.full(260, 1000.0)
+    volumes[-1] = 5000.0
+    closes[-1] = closes[-2] * 0.97
+    last = compute_signals(_prices(closes, volumes)).iloc[-1]
+    assert last["score_trend"] == -1.0
+    assert last["score_breakout"] == -1.0
+    assert last["action"] == SELL
 
 
-def test_position_pct_risk_and_cap():
-    assert position_pct(10_000, 8_000, CFG) == pytest.approx(0.10)   # 2% × 10000 / 2000
-    assert position_pct(10_000, 9_900, CFG) == pytest.approx(0.35)   # bị chặn 35%
-    assert position_pct(10_000, 10_000, CFG) == 0.0
+def test_composite_threshold_boundaries():
+    frame = compute_signals(_prices(np.linspace(100, 160, 260)))
+    valid = frame[frame["valid"]]
+    assert (valid.loc[valid["composite"] >= 0.4, "action"] == BUY).all()
+    assert (valid.loc[valid["composite"] <= -0.4, "action"] == SELL).all()
+    mid = valid[(valid["composite"] > -0.4) & (valid["composite"] < 0.4)]
+    assert (mid["action"] == HOLD).all()
 
 
-def test_position_shares_rounds_down_to_lot():
-    assert position_shares(100_000_000, 0.10, 52_700, 100) == 100  # 189.7 cp → 100
-    assert position_shares(100_000_000, 0.35, 21_100, 100) == 1_600  # 1658.7 cp → 1600
+def test_stop_take_profit_and_weight_formula():
+    rng = np.random.default_rng(1)
+    closes = 100 * np.cumprod(1 + rng.normal(0, 0.02, 300))
+    frame = compute_signals(_prices(closes, spread=0.02))
+    row = frame.iloc[-1]
+    assert row["stop_loss"] == pytest.approx(row["close"] - 2 * row["atr"])
+    assert row["take_profit"] == pytest.approx(row["close"] + 3 * row["atr"])
+    expected = min(0.35, 0.02 * row["close"] / (row["close"] - row["stop_loss"]))
+    assert row["weight"] == pytest.approx(expected)
+    assert 0 < row["weight"] <= 0.35
 
 
-def test_generate_output_shape_and_uptrend():
-    sig = generate(trend_bars(), CFG, "FPT")
-    assert list(sig.columns) == SIGNAL_COLUMNS
-    assert len(sig) == 300 - 199  # bỏ warm-up EMA200
-    assert sig["signal"].isin(["BUY", "SELL", "HOLD"]).all()
-    assert sig["confidence"].between(0, 100).all()
-    assert (sig["stop_loss"] < sig["close"]).all() and (sig["take_profit"] > sig["close"]).all()
-    assert (sig.loc[sig["signal"] != "BUY", "position_pct"] == 0).all()
-    assert (sig["reasons"].str.count(r" \| ") == 2).all()  # đúng 3 lý do
-    assert (sig["signal"] == "BUY").sum() > (sig["signal"] == "SELL").sum()
+def test_signals_do_not_use_future_data():
+    rng = np.random.default_rng(7)
+    closes = 100 * np.cumprod(1 + rng.normal(0, 0.02, 320))
+    volumes = rng.integers(500, 5000, 320).astype(float)
+    full = compute_signals(_prices(closes, volumes))
+    columns = ["composite", "action", "stop_loss", "take_profit", "weight"]
+    for k in (210, 250, 300):
+        truncated = compute_signals(_prices(closes[: k + 1], volumes[: k + 1]))
+        a, b = full.loc[k, columns], truncated.iloc[-1][columns]
+        assert a["action"] == b["action"]
+        for name in ("composite", "stop_loss", "take_profit", "weight"):
+            assert a[name] == pytest.approx(b[name], nan_ok=True)
 
 
-def test_generate_is_causal():
-    # Tín hiệu của một phiên không đổi khi thêm dữ liệu tương lai
-    bars = trend_bars()
-    full = generate(bars, CFG, "FPT").set_index("date")
-    part = generate(bars.iloc[:250], CFG, "FPT").set_index("date")
-    pd.testing.assert_frame_equal(full.loc[part.index], part)
+def test_latest_signal_uses_last_closed_session():
+    prices = _prices(np.linspace(100, 160, 260))
+    sig = latest_signal(prices)
+    assert sig["date"] == prices["date"].iloc[-1]
+    assert sig["action"] in {BUY, SELL, HOLD}
+    assert set(sig["scores"]) == {"trend", "momentum", "volume", "breakout"}

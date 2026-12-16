@@ -1,82 +1,66 @@
-timezone: Asia/Ho_Chi_Minh
-data_source: VCI
-start_date: "2020-01-01"
-
-# Có thể override trọng số riêng từng mã: FPT: {exchange: HOSE, weights: {trend: 2, ...}}
-# news_match: regex lọc tin RSS theo mã (tiêu đề + mô tả); news_exclude: cụm từ bỏ đi
-# trước khi so khớp (công ty khác trùng tên, ví dụ FPT Retail = mã FRT).
 symbols:
-  FPT:
-    exchange: HOSE
-    news_match: ['\bFPT\b']
-    news_exclude: [FPT Retail, FPT Shop, Chứng khoán FPT, FPTS]
-  ACV:
-    exchange: UPCOM
-    news_match: ['\bACV\b', 'Cảng [Hh]àng không Việt Nam']
+  - ticker: FPT
+    news_match: [FPT, "FPT Corporation", "FPT Corp"]
+    news_exclude: ["FPT Telecom"]
+  - ticker: ACV
+    news_match: [ACV, "Airports Corporation of Vietnam"]
     news_exclude: []
-  HVN:
-    exchange: HOSE
-    news_match: ['\bHVN\b', 'Vietnam Airlines']
+  - ticker: HVN
+    news_match: [HVN, "Vietnam Airlines"]
     news_exclude: []
 
-# Giờ đóng cửa (giờ VN) và biên độ giá so với giá tham chiếu (close phiên trước).
-# Nến của ngày hôm nay chỉ được ghi khi đã qua giờ đóng cửa + eod_buffer_minutes.
-exchanges:
-  HOSE: {close: "14:45", price_limit: 0.07}
-  UPCOM: {close: "15:00", price_limit: 0.15}
-eod_buffer_minutes: 15
-
-# Cập nhật trong phiên (lệnh `intraday`, gọi ~15 phút/lần): chỉ giá tạm tính + cảnh báo chạm
-# cắt lỗ/chốt lời. Tín hiệu MUA/BÁN/GIỮ vẫn tính theo giá đóng cửa.
-intraday:
-  session_start: "09:00"
-  session_end: "15:05"   # sau ATC HOSE (14:45) và giờ đóng UPCOM (15:00)
-
-# Khi eod thấy giá các phiên cũ lệch so với file (giá điều chỉnh do cổ tức/
-# chia tách), tải lại toàn bộ lịch sử. Ngưỡng lệch tương đối:
-adjustment_tolerance: 0.002
-
-trading:
+market:
+  timezone: Asia/Ho_Chi_Minh
+  session_open: "09:00"
+  session_close: "15:05"
+  close_time: "15:05"
+  price_limits:
+    HOSE: 0.07
+    HNX: 0.10
+    UPCOM: 0.15
+  fees:
+    commission_rate: 0.0015
+    sell_tax_rate: 0.001
   lot_size: 100
-  buy_fee: 0.0015
-  sell_fee: 0.0015
-  sell_tax: 0.001
-  settlement_days: 2   # mua ngày T, bán được từ phiên chiều T+2
-
-risk:
-  atr_period: 14
-  stop_atr: 2.0         # stop-loss = entry - 2*ATR
-  take_profit_atr: 3.0  # take-profit = entry + 3*ATR
-  max_position_pct: 0.35
-  risk_per_trade_pct: 0.02
+  settlement_trading_days: 2
 
 signals:
-  weights: {trend: 1.0, momentum: 1.0, volume: 0.5, support_resistance: 1.0}
-  buy_threshold: 0.4
-  sell_threshold: 0.4
-  ema: [20, 50, 200]
-  rsi: {period: 14, oversold: 30, overbought: 70}
-  macd: {fast: 12, slow: 26, signal: 9}
-  volume: {ma: 20, spike: 1.5}
-  breakout_window: 20
-  cross_lookback: 3     # số phiên coi một lần cắt (EMA/MACD) là "vừa xảy ra"
+  composite_threshold: 0.4
+  stop_loss_atr_multiple: 2.0
+  take_profit_atr_multiple: 3.0
+  max_weight: 0.35
+  risk_fraction: 0.02
+  trend_ema_periods: [20, 50, 200]
+  rsi_period: 14
+  atr_period: 14
+  breakout_period: 20
+  volume_spike_period: 20
+  volume_spike_multiple: 2.0
+  macd_fast: 12
+  macd_slow: 26
+  macd_signal: 9
 
-news:
-  rss:
-    - {source: CafeF, url: "https://cafef.vn/thi-truong-chung-khoan.rss"}
-    - {source: CafeF, url: "https://cafef.vn/doanh-nghiep.rss"}
-    - {source: Vietstock, url: "https://vietstock.vn/830/chung-khoan/co-phieu.rss"}
-    - {source: Vietstock, url: "https://vietstock.vn/737/doanh-nghiep/hoat-dong-kinh-doanh.rss"}
-    - {source: Vietstock, url: "https://vietstock.vn/144/chung-khoan.rss"}
-  sentiment_model: claude-haiku-5-5
-  sentiment_effort: low   # Haiku 5.5 mặc định bật thinking; chấm điểm là phân loại đơn giản → low
-  batch_size: 20          # số tin chấm điểm trong 1 lần gọi API
-  window_days: 3          # tin trong N ngày gần nhất (giờ VN) tính vào sentiment hiện tại
-  max_confidence_adjust: 10   # sentiment ±1 → confidence ±10 (chỉ là modifier)
+sentiment:
+  model: claude-haiku-5-5
+  effort: low
+  lookback_days: 7
+  max_items_per_call: 20
+  max_tokens: 4000
+  max_adjustment: 10
 
-backtest:
-  in_sample: ["2020-01-01", "2023-12-31"]
-  out_of_sample_start: "2024-01-01"
-  weight_grid: [0, 0.5, 1, 2]
-  threshold_grid: [0.3, 0.4, 0.5]
-  min_trades: 5         # bộ trọng số có ít lệnh hơn trong in-sample bị loại
+site:
+  output_dir: site
+  chart_sessions: 250
+
+intraday:
+  session_start: "09:00"
+  session_end: "15:00"
+
+storage:
+  data_dir: data
+  backfill_start: "2020-01-01"
+  freshness_max_age_days: 5
+  chart_page_size: 500
+  news_lookback_days: 90
+  news_page_size: 50
+  news_max_pages: 5

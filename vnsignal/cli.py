@@ -1,372 +1,338 @@
-"""Entry point duy nhất: python -m vnsignal.cli <command>."""
+"""Single command-line entry point for VNSignal."""
+
+from __future__ import annotations
 
 import argparse
-import logging
+import json
 import os
 import sys
-from datetime import date, timedelta
+from datetime import date
+from typing import Any, Callable
 
-import pandas as pd
-from dotenv import load_dotenv
-
-from vnsignal.config import (
-    ALERT_STATE_FILE, FUNDAMENTALS_DIR, INTRADAY_STATE_FILE, NEWS_DIR, OHLCV_DIR, REPORTS_DIR, ROOT, SIGNALS_DIR, capital_vnd, load_config, now_vn,
+from vnsignal import alerts, telegram
+from vnsignal.backtest import ASSUMPTIONS, walk_forward
+from vnsignal.datasource import DataSourceError, VCIDataSource
+from vnsignal.pipeline import (
+    PipelineError,
+    backtest_capital,
+    check_freshness,
+    data_store,
+    fetch_symbol,
+    load_config,
+    market_rules,
 )
-from vnsignal.data import get_source
-from vnsignal.market import drop_unfinished_bars
-from vnsignal.store import read_csv, upsert_csv, write_json
-
-log = logging.getLogger("vnsignal")
-
-EOD_OVERLAP_DAYS = 14  # số ngày lịch tải chồng lên dữ liệu cũ để phát hiện giá điều chỉnh
-
-
-def _setup_logging() -> None:
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
-        sys.stderr.reconfigure(encoding="utf-8")
-    fmt = logging.Formatter("%(asctime)s %(levelname)s %(message)s", "%Y-%m-%d %H:%M:%S%z")
-    fmt.converter = lambda *_: now_vn().timetuple()
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(fmt)
-    log.addHandler(handler)
-    log.setLevel(logging.INFO)
+from vnsignal.sentiment import run_sentiment
+from vnsignal.signals import compute_signals, latest_signal
+from vnsignal.site import write_site
+from vnsignal.storage import FileStore, _atomic_text_write
+from vnsignal.summary import build_summary, vn_now, write_summary
+from vnsignal.track import append_log, build_track
 
 
-def _fetch_final(source, cfg: dict, symbol: str, start: date) -> pd.DataFrame:
-    now = now_vn()
-    df = source.get_ohlcv(symbol, start, now.date())
-    exchange = cfg["exchanges"][cfg["symbols"][symbol]["exchange"]]
-    return drop_unfinished_bars(df, exchange["close"], cfg["eod_buffer_minutes"], now)
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m vnsignal.cli")
+    parser.add_argument("--config", default="config.yaml", help="Cấu hình YAML")
+    sub = parser.add_subparsers(dest="command", required=True)
+    fetch = sub.add_parser("fetch", help="Tải/cập nhật dữ liệu VCI (phiên đã đóng)")
+    fetch.add_argument("--backfill", action="store_true", help="Nạp lại từ ngày bắt đầu cấu hình")
+    sub.add_parser("check", help="Kiểm tra độ tươi dữ liệu")
+    proof = sub.add_parser("proof", help="In số phiên và 5 dòng giá cuối")
+    proof.add_argument("--compare", metavar="YYYY-MM-DD", help="So khớp giá đóng cửa trực tiếp với VCI")
+    sub.add_parser("signals", help="Tín hiệu phiên đã đóng mới nhất kèm giải thích")
+    sub.add_parser("backtest", help="Walk-forward: in-sample 2020–2023, out-of-sample từ 2024")
+    sub.add_parser("news", help="Chấm sentiment tin mới (Claude); lỗi → 'chưa chấm' + cảnh báo")
+    sub.add_parser("build", help="Dựng data/summary.json và site tĩnh")
+    sub.add_parser("alert", help="Gửi Telegram: đổi tín hiệu + digest cuối ngày (chống trùng)")
+    intraday = sub.add_parser("intraday", help="Giá tạm tính trong phiên + cảnh báo chạm SL/TP")
+    intraday.add_argument("--force", action="store_true", help="Chạy cả ngoài giờ giao dịch (kiểm thử)")
+    sub.add_parser("daily", help="EOD: fetch → check → news → build → alert (mỗi bước lỗi đều báo Telegram)")
+    notify = sub.add_parser("notify-failure", help="Báo Telegram khi một job GitHub Actions lỗi")
+    notify.add_argument("--workflow", required=True)
+    notify.add_argument("--run-url", default="")
+    return parser
 
 
-def _summary(symbols: list[str]) -> None:
-    for symbol in symbols:
-        df = read_csv(OHLCV_DIR / f"{symbol}.csv")
-        if df.empty:
-            log.info("%s: chưa có dữ liệu", symbol)
-        else:
-            log.info("%s: %d dòng, %s → %s", symbol, len(df), df["date"].min(), df["date"].max())
+PERIODS = {
+    "In-sample 2020–2023": ("2020-01-01", "2023-12-31"),
+    "Out-of-sample 2024–nay": ("2024-01-01", None),
+}
 
 
-def cmd_backfill(cfg: dict, symbols: list[str], force: bool) -> None:
-    source = get_source(cfg["data_source"])
-    start = date.fromisoformat(cfg["start_date"])
-    for symbol in symbols:
-        path = OHLCV_DIR / f"{symbol}.csv"
-        if not read_csv(path).empty and not force:
-            log.info("%s: đã có dữ liệu, bỏ qua backfill (dùng --force để tải lại)", symbol)
+def _pct(x: float | None) -> str:
+    return "chưa có dữ liệu" if x is None else f"{x * 100:+.2f}%"
+
+
+def _rate(x: float | None) -> str:
+    return "chưa có dữ liệu" if x is None else f"{x:.1%}"
+
+
+def optional_capital() -> float | None:
+    try:
+        return backtest_capital()
+    except PipelineError:
+        return None
+
+
+def _print_backtest(tickers, store, config) -> None:
+    capital = backtest_capital()
+    for ticker in tickers:
+        prices = store.read_prices(ticker)
+        if prices.empty:
+            print(f"\n{ticker}: chưa có dữ liệu")
             continue
-        df = _fetch_final(source, cfg, symbol, start)
-        added, changed = upsert_csv(path, df)
-        log.info("%s: backfill %s → nay: tải %d nến, thêm %d, cập nhật %d", symbol, start, len(df), added, changed)
-    _summary(symbols)
+        frame = compute_signals(prices, config)
+        rules = market_rules(ticker, store, config)
+        print(f"\n=== {ticker} (biên độ ±{rules.price_limit:.0%}) ===")
+        for name, block in walk_forward(frame, rules, capital, PERIODS).items():
+            s, b = block["strategy"], block["buy_and_hold"]
+            print(f"{name}: {s['start']} → {s['end']}")
+            print(f"  Chiến lược : CAGR {_pct(s['cagr'])}, tổng {_pct(s['total_return'])}, "
+                  f"MDD {_pct(s['max_drawdown'])}, win rate {_rate(s['win_rate'])}, "
+                  f"{s['closed_trades']} lệnh đóng, {s['open_trades']} lệnh mở, "
+                  f"thời gian nắm giữ {s['exposure']:.0%}")
+            print(f"  Buy & hold : CAGR {_pct(b['cagr'])}, tổng {_pct(b['total_return'])}, "
+                  f"MDD {_pct(b['max_drawdown'])}")
+            print(f"  Kết luận   : so với buy-and-hold (theo CAGR): {block['verdict']}")
+    print("\nGiả định và giới hạn:")
+    for line in ASSUMPTIONS:
+        print(f"- {line}")
 
 
-def cmd_eod(cfg: dict, symbols: list[str]) -> int:
-    """Trả về tổng số nến mới (theo ngày chưa có trong file) đã thêm."""
-    source = get_source(cfg["data_source"])
-    tol = cfg["adjustment_tolerance"]
-    total_added = 0
-    for symbol in symbols:
-        path = OHLCV_DIR / f"{symbol}.csv"
-        old = read_csv(path)
-        if old.empty:
-            raise RuntimeError(f"{symbol}: chưa có dữ liệu, chạy `backfill` trước")
-        last = old["date"].max()
-        fetched = _fetch_final(source, cfg, symbol, date.fromisoformat(last) - timedelta(days=EOD_OVERLAP_DAYS))
+def notify(text: str) -> bool:
+    """Gửi Telegram; lỗi gửi chỉ in ra stderr (đã che secret), không che mất lỗi gốc."""
+    try:
+        telegram.send(text)
+        return True
+    except telegram.TelegramError as exc:
+        print(f"CẢNH BÁO: không gửi được Telegram: {telegram.scrub(str(exc))}", file=sys.stderr)
+        return False
 
-        overlap = fetched.merge(old[["date", "close"]], on="date", suffixes=("", "_old"))
-        drift = ((overlap["close"] - overlap["close_old"]).abs() / overlap["close_old"]).max()
-        if len(overlap) and drift > tol:
-            log.warning("%s: giá cũ lệch %.2f%% (cổ tức/chia tách?) → tải lại toàn bộ lịch sử", symbol, drift * 100)
-            fetched = _fetch_final(source, cfg, symbol, date.fromisoformat(cfg["start_date"]))
-            added, changed = upsert_csv(path, fetched)
-            total_added += added
-            log.info("%s: tải lại %d nến, thêm %d, cập nhật %d", symbol, len(fetched), added, changed)
+
+def cmd_news(tickers: list[str], store: FileStore, config: dict[str, Any]) -> list[str]:
+    warnings: list[str] = []
+    for ticker in tickers:
+        prices = store.read_prices(ticker)
+        if prices.empty:
+            warnings.append(f"{ticker}: chưa có dữ liệu giá nên chưa chấm sentiment")
             continue
-
-        new = fetched[fetched["date"] > last]
-        if new.empty:
-            log.info("%s: đã có nến mới nhất %s, bỏ qua", symbol, last)
-            continue
-        added, _ = upsert_csv(path, new)
-        total_added += added
-        log.info("%s: thêm %d nến (%s)", symbol, added, ", ".join(new["date"]))
-    _summary(symbols)
-    return total_added
-
-
-def cmd_fundamentals(cfg: dict, symbols: list[str]) -> None:
-    source = get_source(cfg["data_source"])
-    for symbol in symbols:
-        data = source.get_fundamentals(symbol)
-        data["fetched_at"] = now_vn().isoformat(timespec="seconds")
-        written = write_json(FUNDAMENTALS_DIR / f"{symbol}.json", data, ignore_keys=("fetched_at",))
-        latest = data["ratios_ttm"][-1]
-        log.info(
-            "%s: %s (Q%s/%s P/E=%.2f P/B=%.2f ROE=%.1f%%)", symbol,
-            "đã ghi" if written else "không đổi, bỏ qua",
-            latest["quarter"], latest["year"], latest["pe"], latest["pb"], latest["roe"] * 100,
-        )
+        as_of = date.fromisoformat(str(prices["date"].max()))
+        result = run_sentiment(ticker, store, config, as_of)
+        print(f"{ticker}: sentiment {result['status']}" + (f" (điểm {result['score']:+.2f})" if result.get("score") is not None else ""))
+        if result.get("warning"):
+            warnings.append(result["warning"])
+    for w in warnings:
+        print(f"CẢNH BÁO: {w}", file=sys.stderr)
+    if warnings:
+        notify("⚠ VNSignal sentiment chưa chấm:\n" + "\n".join(f"• {w}" for w in warnings))
+    return warnings
 
 
-def _load_ohlcv(symbol: str) -> pd.DataFrame:
-    df = read_csv(OHLCV_DIR / f"{symbol}.csv")
-    if df.empty:
-        raise RuntimeError(f"{symbol}: chưa có dữ liệu, chạy `backfill` trước")
-    return df
+def cmd_build(tickers, store, config) -> dict[str, Any]:
+    capital = optional_capital()
+    frames: dict[str, Any] = {}
+    summary, charts = build_summary(store, config, tickers, capital, frames_out=frames)
+    text = write_summary(store, summary)
+    added = append_log(store, summary)
+    prices = {t: store.read_prices(t) for t in frames}
+    track = build_track(store, frames, prices)
+    out = config.get("site", {}).get("output_dir", "site")
+    index = write_site(out, summary, charts, text, track)
+    print(f"Đã dựng {index}, kiem-chung.html và data/summary.json — phiên {summary['session_date']}"
+          f" (nhật ký tín hiệu +{added} dòng)")
+    if capital is None:
+        print("CẢNH BÁO: thiếu VNSIGNAL_BACKTEST_CAPITAL nên phần backtest hiện 'chưa có dữ liệu'", file=sys.stderr)
+    return summary
 
 
-def cmd_signals(cfg: dict, symbols: list[str]) -> None:
-    from vnsignal.signals.engine import generate
-
-    for symbol in symbols:
-        sig = generate(_load_ohlcv(symbol), cfg, symbol)
-        added, changed = upsert_csv(SIGNALS_DIR / f"{symbol}.csv", sig)
-        last = sig.iloc[-1]
-        log.info(
-            "%s %s: %s (điểm %+.2f, tin cậy %d) entry %s SL %s TP %s tỷ trọng %.1f%% vốn — ghi %d mới, %d cập nhật",
-            symbol, last["date"], last["signal"], last["score"], last["confidence"],
-            f"{last['close']:,}", f"{last['stop_loss']:,}", f"{last['take_profit']:,}",
-            last["position_pct"] * 100, added, changed,
-        )
-        for reason in last["reasons"].split(" | "):
-            log.info("    • %s", reason)
-
-
-def cmd_backtest(cfg: dict, symbols: list[str]) -> None:
-    from vnsignal.backtest.report import render, summary
-    from vnsignal.backtest.walkforward import backtest_symbol
-
-    capital = capital_vnd()
-    REPORTS_DIR.mkdir(exist_ok=True)
-    generated = now_vn().strftime("%Y-%m-%d %H:%M")
-    for symbol in symbols:
-        bt = backtest_symbol(symbol, _load_ohlcv(symbol), cfg, capital)
-        path = REPORTS_DIR / f"backtest_{symbol}.md"
-        path.write_text(render(bt, cfg, generated), encoding="utf-8", newline="\n")
-        write_json(REPORTS_DIR / f"backtest_{symbol}.json", summary(bt, generated))
-        log.info("%s → %s (%d tổ hợp)", symbol, path.relative_to(ROOT).as_posix(), bt.combos_tested)
-        rows = [("Config toàn kỳ", bt.full_cfg), ("B&H toàn kỳ", bt.bh_full)]
-        if bt.is_opt:
-            rows = [("Tối ưu IS", bt.is_opt), ("B&H IS", bt.bh_is), ("Tối ưu OOS", bt.oos_opt)] + rows
-        rows += [("Config OOS", bt.oos_cfg), ("B&H OOS", bt.bh_oos)]
-        for name, run in rows:
-            m = run.metrics
-            log.info(
-                "    %-15s %s→%s lệnh=%3d win=%5.1f%% PF=%5s CAGR=%6.1f%% MDD=%6.1f%% nắm giữ=%5.1f%%",
-                name, m["start"], m["end"], m["trades"], m["win_rate"] * 100, f"{m['profit_factor']:.2f}",
-                m["cagr"] * 100, m["max_drawdown"] * 100, m["exposure"] * 100,
-            )
-        if bt.is_opt:
-            log.info("    Trọng số tối ưu: %s, ngưỡng ±%g", bt.is_opt.weights, bt.is_opt.thresholds[0])
-
-
-def cmd_news(cfg: dict, symbols: list[str]) -> None:
-    from vnsignal.news import collect, fetch_rss
-    from vnsignal.sentiment import adjust_confidence, aggregate, score_pending
-    from vnsignal.store import merge_jsonl, read_jsonl, write_jsonl
-
-    ncfg = cfg["news"]
-    source = get_source(cfg["data_source"])
-    rss = fetch_rss(ncfg["rss"])
-    sources_ok = bool(rss)
-    for symbol in symbols:
-        try:
-            adapter_items = source.get_news(symbol)
-            sources_ok = True
-        except Exception as e:  # noqa: BLE001
-            log.warning("%s: lỗi lấy tin từ %s: %s", symbol, source.name, e)
-            adapter_items = []
-        path = NEWS_DIR / f"{symbol}.jsonl"
-        added = merge_jsonl(path, collect(symbol, cfg["symbols"][symbol], adapter_items, rss))
-        records = read_jsonl(path)
-        scored = score_pending(records, symbol, cfg)
-        if scored:
-            write_jsonl(path, records)
-        sentiment, n = aggregate(records, now_vn().date(), ncfg["window_days"])
-        unscored = sum(r["sentiment"] is None for r in records)
-        log.info(
-            "%s: +%d tin mới (tổng %d), chấm %d, chưa chấm %d | sentiment %d ngày = %+.2f (%d tin)",
-            symbol, added, len(records), scored, unscored, ncfg["window_days"], sentiment, n,
-        )
-        signals = read_csv(SIGNALS_DIR / f"{symbol}.csv")
-        if not signals.empty:
-            last = signals.iloc[-1]
-            adj = adjust_confidence(last["signal"], int(last["confidence"]), sentiment, ncfg["max_confidence_adjust"])
-            log.info("    tín hiệu %s %s: confidence %d → %d sau sentiment", last["date"], last["signal"],
-                     last["confidence"], adj)
-        for r in sorted(records, key=lambda r: r.get("published_at") or "", reverse=True)[:3]:
-            score = "  –  " if r["sentiment"] is None else f"{r['sentiment']:+.2f}"
-            log.info("    [%s] %s %s: %s", score, (r.get("published_at") or "")[:10], r["source"], r["title"][:90])
-    if not sources_ok:
-        raise RuntimeError("Mọi nguồn tin đều lỗi")
-
-
-def cmd_alert(cfg: dict, symbols: list[str], summary: bool) -> None:
-    from vnsignal import alert
-    from vnsignal.store import read_json
-
-    path = ALERT_STATE_FILE
-    state = read_json(path) or {}
-    sender = alert.telegram_sender()
-    now = now_vn()
-    new_state, sent = alert.run(
-        cfg, symbols, state, sender, capital_vnd(), now.date(), summary, now.isoformat(timespec="seconds")
-    )
-    written = write_json(path, new_state)
-    log.info("Alert%s: đã gửi %d message, alert_state %s", " (tổng hợp)" if summary else "", sent,
-             "cập nhật" if written else "không đổi")
-
-
-def _gh_output(**values) -> None:
-    """Ghi output cho bước GitHub Actions (bỏ qua khi chạy local)."""
-    path = os.environ.get("GITHUB_OUTPUT")
+def _write_output(name: str, value: str) -> None:
+    path = os.getenv("GITHUB_OUTPUT")
     if path:
-        with open(path, "a", encoding="utf-8") as f:
-            for k, v in values.items():
-                f.write(f"{k}={v}\n")
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(f"{name}={value}\n")
 
 
-def cmd_intraday(cfg: dict, force: bool) -> None:
-    """Giá tạm tính trong phiên + cảnh báo chạm cắt lỗ/chốt lời (mỗi sự kiện 1 lần/ngày) + build site."""
-    from vnsignal import alert, live
-    from vnsignal.store import read_json
-
-    now = now_vn()
-    if not force and not live.in_session(now, cfg):
-        log.info("Ngoài giờ giao dịch (%s) → bỏ qua", now.strftime("%a %H:%M"))
-        _gh_output(deploy="false")
-        return
-    symbols = list(cfg["symbols"])
-    prices = live.fetch_live(get_source(cfg["data_source"]), symbols, now)
-    if not prices:
-        log.info("Chưa có nến phiên hôm nay cho mã nào (ngày nghỉ hoặc chưa khớp lệnh) → bỏ qua")
-        _gh_output(deploy="false")
-        return
-
-    sender = alert.telegram_sender()
-    state = read_json(INTRADAY_STATE_FILE)
-    today = now.date().isoformat()
-    sent_any = False
-    for symbol, lv in prices.items():
-        sig = alert.latest_signal(symbol, cfg, now.date())
-        log.info("%s: %s (%+.2f%%) lúc %s, cao %s / thấp %s", symbol, f"{lv['price']:,.0f}", lv["change"] * 100,
-                 now.strftime("%H:%M"), f"{lv['high']:,.0f}", f"{lv['low']:,.0f}")
-        if not sig:
+def cmd_intraday(tickers, store, config, force: bool) -> bool:
+    now = vn_now()
+    if not force and not alerts.in_session(now, config):
+        print(f"Ngoài giờ giao dịch ({now:%Y-%m-%d %H:%M} giờ VN) — bỏ qua.")
+        return False
+    today = now.date()
+    source = VCIDataSource(chart_page_size=5)
+    quotes: dict[str, dict[str, Any]] = {}
+    for ticker in tickers:
+        bars = source.get_ohlcv(ticker, today, today)
+        bar = next((b for b in bars if b["date"] == today.isoformat()), None)
+        if bar is None:
+            print(f"{ticker}: chưa có dữ liệu trong phiên hôm nay")
             continue
-        state, events = live.new_events(state, today, symbol, live.level_events(lv, sig))
-        for event, level in events:
-            log.info("    chạm %s %s", live.EVENT_LABEL[event], f"{level:,.0f}")
-            if sender and sender(live.event_message(symbol, event, level, lv, sig)):
-                live.mark_sent(state, symbol, event)
-                sent_any = True
-    if sent_any:  # chỉ ghi (và commit) khi vừa gửi cảnh báo, tránh commit rỗng mỗi 15 phút
-        write_json(INTRADAY_STATE_FILE, state)
-    cmd_build_site(cfg, prices)
-    _gh_output(deploy="true")
-
-
-def cmd_build_site(cfg: dict, live: dict | None = None) -> None:
-    from vnsignal.sitebuilder import SITE_DIR, build
-
-    now = now_vn()
-    written = build(cfg, SITE_DIR, now.date(), now.strftime("%H:%M %d/%m/%Y"), now.isoformat(timespec="seconds"),
-                    live=live)
-    total_kb = sum(p.stat().st_size for p in written) / 1024
-    log.info("build-site: %d file, %.0f KB → %s", len(written), total_kb, SITE_DIR.relative_to(ROOT).as_posix())
-    for p in written:
-        log.info("    %s (%.0f KB)", p.relative_to(ROOT).as_posix(), p.stat().st_size / 1024)
-
-
-def cmd_run_daily(cfg: dict, force_backfill: bool) -> None:
-    """Chuỗi hằng ngày: (backfill nếu thiếu) → eod → fundamentals → signals → news → alert → build-site.
-    eod / signals / build-site lỗi → dừng (exit 1). fundamentals / news / alert lỗi → log, chạy tiếp."""
-    symbols = list(cfg["symbols"])
-    soft_failed = []
-
-    def soft(name, fn, *args):
-        log.info("── %s", name)
-        try:
-            fn(*args)
-        except Exception:
-            log.exception("%s lỗi — bỏ qua, chạy tiếp", name)
-            soft_failed.append(name)
-
-    log.info("── backfill%s", " (--force)" if force_backfill else "")
-    cmd_backfill(cfg, symbols, force_backfill)
-    log.info("── eod")
-    new_bars = cmd_eod(cfg, symbols)
-    soft("fundamentals", cmd_fundamentals, cfg, symbols)
-    log.info("── signals")
-    cmd_signals(cfg, symbols)
-    soft("news", cmd_news, cfg, symbols)
-    # Ngày nghỉ (không có nến mới): chỉ báo khi tín hiệu đổi, không gửi lại bản tổng hợp cũ.
-    soft("alert", cmd_alert, cfg, symbols, new_bars > 0 or force_backfill)
-    log.info("── build-site")
-    cmd_build_site(cfg)
-    if soft_failed:
-        log.warning("run-daily xong, có bước lỗi (đã bỏ qua): %s", ", ".join(soft_failed))
+        quotes[ticker] = {
+            "price": bar["close"], "high": bar["high"], "low": bar["low"],
+            "volume": bar["volume"], "time": f"{now:%H:%M}",
+        }
+        print(f"{ticker}: tạm tính {bar['close']:,.0f} (cao {bar['high']:,.0f}, thấp {bar['low']:,.0f})")
+    if quotes:
+        # Luôn lưu giá tạm tính (bot /gia đọc file này qua raw.githubusercontent.com); không deploy.
+        payload = {"date": today.isoformat(), "updated_at": now.isoformat(timespec="seconds"), "tickers": quotes}
+        _atomic_text_write(store.root / "intraday.json", json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    summary, _ = build_summary(store, config, tickers, None, now)
+    sent = alerts.run_intraday_alerts(summary, quotes, store, today.isoformat(), telegram.send)
+    if sent:
+        print(f"Đã gửi cảnh báo trong phiên: {', '.join(sent)}")
     else:
-        log.info("run-daily xong (%d nến mới)", new_bars)
+        print("Không có cảnh báo mới.")
+    return bool(sent)
+
+
+def run_steps(steps: list[tuple[str, Callable[[], Any]]]) -> list[str]:
+    """Chạy tuần tự; bước lỗi → báo Telegram, các bước phụ thuộc bị bỏ qua và cũng được báo."""
+    failed: list[str] = []
+    for name, fn in steps:
+        if failed and name in DEPENDS_ON_PREVIOUS:
+            blocked = [f for f in failed if f in DEPENDS_ON_PREVIOUS[name]]
+            if blocked:
+                msg = f"❌ VNSignal bỏ qua bước {name} vì bước {', '.join(blocked)} lỗi"
+                print(msg, file=sys.stderr)
+                notify(msg)
+                failed.append(name)
+                continue
+        print(f"\n== {name} ==")
+        try:
+            fn()
+        except Exception as exc:  # noqa: BLE001 — mọi lỗi bước đều phải được báo
+            msg = alerts.error_message(name, exc)
+            print(msg, file=sys.stderr)
+            notify(msg)
+            failed.append(name)
+    return failed
+
+
+DEPENDS_ON_PREVIOUS = {"alert": {"build"}}
+
+
+def _utf8_console() -> None:
+    """Console Windows mặc định cp1252 → in tiếng Việt sẽ lỗi; ép UTF-8."""
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None and (getattr(stream, "encoding", "") or "").lower().replace("-", "") != "utf8":
+            try:
+                reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
 
 
 def main(argv: list[str] | None = None) -> int:
-    load_dotenv(ROOT / ".env")
-    _setup_logging()
-    cfg = load_config()
-
-    parser = argparse.ArgumentParser(prog="python -m vnsignal.cli")
-    sub = parser.add_subparsers(dest="command", required=True)
-    for name, help_text in [
-        ("backfill", f"Nạp lịch sử OHLCV từ {cfg['start_date']} cho mã chưa có dữ liệu"),
-        ("eod", "Lấy nến ngày mới nhất (bỏ qua nếu đã có)"),
-        ("fundamentals", "Cập nhật thông tin cơ bản + chỉ số tài chính"),
-        ("signals", "Tính tín hiệu BUY/SELL/HOLD, ghi data/signals/{symbol}.csv"),
-        ("backtest", "Backtest walk-forward, ghi reports/backtest_{symbol}.md"),
-        ("news", "Thu thập tin (VCI + RSS CafeF/Vietstock), chấm sentiment, ghi data/news/{symbol}.jsonl"),
-        ("alert", "Gửi Telegram khi tín hiệu đổi trạng thái (so với data/alert_state.json)"),
-    ]:
-        p = sub.add_parser(name, help=help_text)
-        p.add_argument("--symbols", nargs="+", choices=list(cfg["symbols"]), default=list(cfg["symbols"]))
-        if name == "backfill":
-            p.add_argument("--force", action="store_true", help="Tải lại toàn bộ kể cả khi đã có dữ liệu")
-        if name == "alert":
-            p.add_argument("--summary", action="store_true", help="Gửi bản tổng hợp mọi mã dù tín hiệu không đổi")
-    sub.add_parser("build-site", help="Sinh dashboard tĩnh vào site/ (mở được bằng file://)")
-    p = sub.add_parser("run-daily", help="eod → signals → news → alert --summary → build-site")
-    p.add_argument("--backfill", action="store_true", help="Tải lại toàn bộ lịch sử OHLCV trước khi chạy")
-    p = sub.add_parser("intraday", help="Giá tạm tính trong phiên + cảnh báo chạm cắt lỗ/chốt lời + build-site")
-    p.add_argument("--force", action="store_true", help="Chạy cả ngoài giờ giao dịch (để thử)")
-    args = parser.parse_args(argv)
-
+    _utf8_console()
+    args = _parser().parse_args(argv)
     try:
-        if args.command == "backfill":
-            cmd_backfill(cfg, args.symbols, args.force)
-        elif args.command == "eod":
-            cmd_eod(cfg, args.symbols)
-        elif args.command == "fundamentals":
-            cmd_fundamentals(cfg, args.symbols)
+        config = load_config(args.config)
+        store = data_store(config)
+        tickers = [item["ticker"].upper() for item in config["symbols"]]
+        if args.command == "fetch":
+            source = VCIDataSource(chart_page_size=int(config["storage"]["chart_page_size"]))
+            for ticker in tickers:
+                result = fetch_symbol(ticker, source, store, config, backfill=args.backfill)
+                print(
+                    f"{ticker}: giá={result['price_rows']} phiên, "
+                    f"tài chính={result['fundamental_rows']} quý, tin={result['news_rows']} bản ghi"
+                )
+        elif args.command == "check":
+            problems = check_freshness(tickers, store, int(config["storage"]["freshness_max_age_days"]))
+            if problems:
+                for problem in problems:
+                    print(f"CẢNH BÁO: {problem}")
+                return 1
+            for ticker in tickers:
+                frame = store.read_prices(ticker)
+                print(f"{ticker}: OK, phiên cuối {frame['date'].max()}")
         elif args.command == "signals":
-            cmd_signals(cfg, args.symbols)
+            for ticker in tickers:
+                prices = store.read_prices(ticker)
+                if prices.empty:
+                    print(f"\n{ticker}: chưa có dữ liệu")
+                    continue
+                sig = latest_signal(prices, config)
+                print(f"\n{ticker} — phiên {sig['date']}: {sig['action']}")
+                for reason in sig["reasons"]:
+                    print(f"  • {reason}")
+                if sig["stop_loss"] is not None:
+                    sl = f"{sig['stop_loss']:,.0f}".replace(",", ".")
+                    tp = f"{sig['take_profit']:,.0f}".replace(",", ".")
+                    print(f"  SL {sl} | TP {tp} | tỷ trọng tối đa {sig['weight']:.1%}")
         elif args.command == "backtest":
-            cmd_backtest(cfg, args.symbols)
+            _print_backtest(tickers, store, config)
         elif args.command == "news":
-            cmd_news(cfg, args.symbols)
+            cmd_news(tickers, store, config)
+        elif args.command == "build":
+            cmd_build(tickers, store, config)
         elif args.command == "alert":
-            cmd_alert(cfg, args.symbols, args.summary)
-        elif args.command == "build-site":
-            cmd_build_site(cfg)
-        elif args.command == "run-daily":
-            cmd_run_daily(cfg, args.backfill)
+            summary, _ = build_summary(store, config, tickers, None)
+            print(alerts.run_eod_alerts(summary, store, telegram.send))
         elif args.command == "intraday":
-            cmd_intraday(cfg, args.force)
-    except Exception:
-        log.exception("Lệnh `%s` lỗi", args.command)
+            new = False
+            try:
+                new = cmd_intraday(tickers, store, config, args.force)
+            finally:
+                _write_output("new_alerts", "true" if new else "false")
+        elif args.command == "daily":
+            def fetch() -> None:
+                source = VCIDataSource(chart_page_size=int(config["storage"]["chart_page_size"]))
+                for ticker in tickers:
+                    r = fetch_symbol(ticker, source, store, config)
+                    print(f"{ticker}: {r['price_rows']} phiên, tin={r['news_rows']}")
+
+            def check() -> None:
+                problems = check_freshness(tickers, store, int(config["storage"]["freshness_max_age_days"]))
+                if problems:
+                    raise PipelineError("; ".join(problems))
+                print("Dữ liệu giá còn mới.")
+
+            state: dict[str, Any] = {}
+            steps = [
+                ("fetch", fetch),
+                ("check", check),
+                ("news", lambda: cmd_news(tickers, store, config)),
+                ("build", lambda: state.update(summary=cmd_build(tickers, store, config))),
+                ("alert", lambda: print(alerts.run_eod_alerts(state["summary"], store, telegram.send))),
+            ]
+            failed = run_steps(steps)
+            if failed:
+                print(f"\nDaily kết thúc với lỗi ở: {', '.join(failed)}", file=sys.stderr)
+                return 1
+            print("\nDaily hoàn tất.")
+        elif args.command == "notify-failure":
+            text = f"❌ VNSignal: workflow '{args.workflow}' thất bại."
+            if args.run_url:
+                text += f"\nXem log: {args.run_url}"
+            return 0 if notify(text) else 1
+        elif args.command == "proof":
+            for ticker in tickers:
+                frame = store.read_prices(ticker)
+                print(f"\n{ticker}: {len(frame)} phiên")
+                print(frame.tail(5).to_string(index=False))
+            if args.compare:
+                compare_date = date.fromisoformat(args.compare)
+                source = VCIDataSource(chart_page_size=10)
+                for ticker in tickers:
+                    bars = source.get_ohlcv(ticker, compare_date, compare_date)
+                    local = store.read_prices(ticker)
+                    matched = local[local["date"] == args.compare]
+                    if not bars or matched.empty:
+                        print(f"{ticker} {args.compare}: chưa có dữ liệu để so khớp")
+                        continue
+                    remote_close = bars[-1]["close"]
+                    local_close = float(matched.iloc[-1]["close"])
+                    print(
+                        f"{ticker} {args.compare}: local close={local_close:g}, "
+                        f"VCI close={remote_close:g}, khớp={local_close == remote_close}"
+                    )
+        return 0
+    except (OSError, ValueError, KeyError, DataSourceError, PipelineError, telegram.TelegramError) as exc:
+        msg = telegram.scrub(f"LỖI: {exc}")
+        print(msg, file=sys.stderr)
+        if args.command in ("intraday", "alert", "news", "build"):
+            notify(alerts.error_message(args.command, exc))
         return 1
-    return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())

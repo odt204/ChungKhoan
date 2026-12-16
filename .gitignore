@@ -1,12 +1,7 @@
-# Secrets
 .env
-
-# Python
 .venv/
 __pycache__/
-*.pyc
 .pytest_cache/
-*.egg-info/
-
-# Static site build (chỉ deploy qua Actions artifact)
+*.py[cod]
 site/
+node_modules/

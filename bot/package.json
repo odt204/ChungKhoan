@@ -1,0 +1,6 @@
+{
+  "name": "vnsignal-bot",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker webhook cho bot Telegram VNSignal (không có dependency)."
+}

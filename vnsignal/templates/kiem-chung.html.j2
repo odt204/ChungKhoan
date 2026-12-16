@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VNSignal kiểm chứng thực tế</title>
+<meta name="claude:search" content="Trang kiểm chứng độ thực tế của tín hiệu cổ phiếu FPT, ACV, HVN: nhật ký tín hiệu ghi lại mỗi ngày, tỷ lệ đúng của các lần MUA/BÁN từ 2024 sau 5, 10, 20 phiên và chất lượng dữ liệu. Có bộ lọc theo mã và loại tín hiệu. Còn gọi là track record hay sổ theo dõi tín hiệu.">
+<meta name="vnsignal:session-date" content="{{ summary.session_date or '' }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+{% include "_style.j2" %}</style>
+</head>
+<body>
+{% set o = track.overall %}
+<header class="band">
+<div class="wrap">
+<div class="brand">VNSignal</div>
+<nav class="nav"><a href="index.html">Tín hiệu hôm nay</a><a href="index.html#backtest">Backtest</a><a href="kiem-chung.html">Kiểm chứng thực tế</a><a href="#nhat-ky">Nhật ký thật</a><a href="#lich-su">Lịch sử tín hiệu</a><a href="#du-lieu">Chất lượng dữ liệu</a></nav>
+<h1>{% if o["MUA"].hit_rate is not none %}Tín hiệu MUA từ 2024 đúng {{ o["MUA"].hit_rate|pct(false) }} số lần sau tối đa 20 phiên{% else %}Chưa có dữ liệu để kiểm chứng{% endif %}</h1>
+<p>Trang này giúp bạn tự kiểm tra hệ thống có sát thực tế không, thay vì chỉ tin vào backtest. Phiên đã đóng mới nhất: <b>{{ summary.session_date or "chưa có dữ liệu" }}</b>. Cập nhật {{ summary.generated_at }} (giờ Việt Nam).</p>
+<div class="tiles">
+{% for action in ["MUA", "BÁN"] %}{% set st = o[action] %}
+<div class="tile">
+<span class="act {{ action }}">{{ action }}</span> <span class="meta">{{ st.count }} lần, đã chấm {{ st.evaluated }}</span>
+<div class="big">{{ st.hit_rate|pct(false) if st.hit_rate is not none else "–" }}</div>
+<span class="meta">tỷ lệ đúng · lợi nhuận TB sau 5/10/20 phiên: {{ st.avg_ret_5|pct }} / {{ st.avg_ret_10|pct }} / {{ st.avg_ret_20|pct }}</span>
+{% if action == "MUA" %}<br><span class="meta">Chạm chốt lời trước: {{ st.tp_first }} lần · chạm cắt lỗ trước: {{ st.sl_first }} lần</span>{% endif %}
+</div>
+{% endfor %}
+</div>
+<p class="meta">"Đúng": với MUA là chạm TP trước SL, hoặc sau 20 phiên giá cao hơn giá vào; với BÁN là sau 20 phiên giá thấp hơn. Giá vào giả định = giá mở cửa phiên ngay sau tín hiệu. Không tính phí, thuế, T+2.</p>
+</div>
+</header>
+
+<section class="band stock" id="nhat-ky">
+<div class="wrap">
+<h2>Nhật ký tín hiệu thật</h2>
+<p>Mỗi lần chạy, hệ thống ghi lại đúng điều nó đã nói cho phiên vừa đóng, không bao giờ sửa lại về sau. Đây là phép thử thực tế duy nhất không thể "nhìn trước tương lai". {% if track.log_since %}Bắt đầu ghi từ phiên {{ track.log_since }}.{% endif %} Tín hiệu MUA/BÁN cần khoảng 20 phiên sau đó mới chấm được.</p>
+{% if track.log %}
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Phiên</th><th>Mã</th><th>Tín hiệu</th><th>Giá đóng cửa</th><th>Độ tin cậy</th><th>Sau 5 phiên</th><th>Kết quả</th></tr></thead>
+<tbody>
+{% for r in track.log[:120] %}
+<tr><td class="n">{{ r.date }}</td><td>{{ r.ticker }}</td><td><span class="act {{ r.action }}">{{ r.action }}</span></td><td class="n">{{ r.close|vnd }}</td><td class="n">{{ r.confidence if r.confidence is not none else "–" }}</td><td class="n">{{ r.ret_5|pct }}</td><td><span class="hit {{ r.outcome }}">{{ r.outcome }}</span></td></tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% else %}
+<p class="meta">Chưa có dữ liệu: nhật ký bắt đầu từ lần chạy daily đầu tiên.</p>
+{% endif %}
+</div>
+</section>
+
+<section class="band stock" id="lich-su">
+<div class="wrap">
+<h2>Lịch sử tín hiệu từ {{ track.since[:4] }} (tính lại, không nhìn tương lai)</h2>
+<p>Mỗi dòng là một lần tín hiệu đổi sang MUA hoặc BÁN, tính bằng đúng engine hiện tại trên dữ liệu đến hết phiên đó. Bạn có thể đối chiếu từng dòng với biểu đồ giá trên ứng dụng chứng khoán của mình.</p>
+{% for code, tk in track.tickers.items() %}{% set m = tk.stats["MUA"] %}
+<div class="rowbar"><b>{{ code }}</b><div class="bar"><i style="width:{{ ((m.hit_rate or 0) * 100)|round(1) }}%"></i></div><span>{{ m.hit_rate|pct(false) if m.hit_rate is not none else "–" }}</span></div>
+{% endfor %}
+<p class="meta">Thanh trên: tỷ lệ đúng của tín hiệu MUA theo từng mã.</p>
+<div class="filters">
+<label for="f-ticker">Mã</label>
+<select id="f-ticker"><option value="">Tất cả</option>{% for code in track.tickers %}<option value="{{ code }}">{{ code }}</option>{% endfor %}</select>
+<label for="f-action">Tín hiệu</label>
+<select id="f-action"><option value="">Tất cả</option><option value="MUA">MUA</option><option value="BÁN">BÁN</option></select>
+<label for="f-outcome">Kết quả</label>
+<select id="f-outcome"><option value="">Tất cả</option><option value="đúng">đúng</option><option value="sai">sai</option><option value="chưa đủ dữ liệu">chưa đủ dữ liệu</option></select>
+<span class="meta" id="f-count"></span>
+</div>
+<div class="scroll">
+<table class="stack" id="events">
+<thead><tr><th>Phiên</th><th>Mã</th><th>Tín hiệu</th><th>Giá đóng cửa</th><th>Giá vào (mở cửa phiên sau)</th><th>SL / TP</th><th>Sau 5</th><th>Sau 10</th><th>Sau 20</th><th>Chạm trước</th><th>Kết quả</th></tr></thead>
+<tbody>
+{% for code, tk in track.tickers.items() %}{% for e in tk.events %}
+<tr data-ticker="{{ code }}" data-action="{{ e.action }}" data-outcome="{{ e.outcome }}"><td class="n">{{ e.date }}</td><td>{{ code }}</td><td><span class="act {{ e.action }}">{{ e.action }}</span></td><td class="n">{{ e.close|vnd }}</td><td class="n">{{ e.entry|vnd }}</td><td class="n">{{ e.stop_loss|vnd }} / {{ e.take_profit|vnd }}</td><td class="n">{{ e.ret_5|pct }}</td><td class="n">{{ e.ret_10|pct }}</td><td class="n">{{ e.ret_20|pct }}</td><td>{{ e.first_hit or "–" }}{% if e.hit_session %} (phiên {{ e.hit_session }}){% endif %}</td><td><span class="hit {{ e.outcome }}">{{ e.outcome }}</span></td></tr>
+{% endfor %}{% endfor %}
+</tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band stock" id="du-lieu">
+<div class="wrap">
+<h2>Chất lượng dữ liệu VCI đã lưu</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Mã</th><th>Số phiên</th><th>Từ</th><th>Đến</th><th>Phiên KL = 0</th><th>OHLC bất thường</th><th>Khoảng trống &gt; 10 ngày</th><th>Trùng ngày</th></tr></thead>
+<tbody>
+{% for code, tk in track.tickers.items() %}{% set q = tk.quality %}
+{% if q.status == "ok" %}
+<tr><td>{{ code }}</td><td class="n">{{ q.sessions }}</td><td class="n">{{ q.first }}</td><td class="n">{{ q.last }}</td><td class="n">{{ q.zero_volume }}</td><td class="n">{{ q.bad_ohlc }}{% if q.bad_ohlc_dates %} ({{ q.bad_ohlc_dates|join(", ") }}){% endif %}</td><td class="n">{{ q.long_gaps }}</td><td class="n">{{ q.duplicates }}</td></tr>
+{% else %}<tr><td>{{ code }}</td><td colspan="7">chưa có dữ liệu</td></tr>{% endif %}
+{% endfor %}
+</tbody>
+</table>
+</div>
+<p class="meta">Khoảng trống dài thường là kỳ nghỉ Tết. Phiên bất thường được giữ nguyên như dữ liệu gốc của VCI và coi là không giao dịch trong backtest.</p>
+<details><summary>Giới hạn của trang kiểm chứng</summary><ul>
+<li>Lịch sử tín hiệu là tính lại bằng engine hiện tại, nên chưa phải log thật của quá khứ. Chỉ phần "Nhật ký tín hiệu thật" là ghi lại tại thời điểm chạy.</li>
+<li>Kết quả không tính phí, thuế, trượt giá và luật T+2. Xem phần Backtest để có kết quả đầy đủ chi phí.</li>
+<li>Giá là giá điều chỉnh của VCI. Tín hiệu có thể đổi trạng thái nhiều lần liên tiếp, mỗi lần đổi được tính là một dòng.</li>
+</ul></details>
+</div>
+</section>
+
+<footer class="band">
+<div class="wrap">
+<p>{{ summary.disclaimer }}</p>
+<p>Nguồn dữ liệu: API công khai VCI.</p>
+</div>
+</footer>
+<script>
+{
+  const sel = id => document.getElementById(id);
+  const rows = [...document.querySelectorAll("#events tbody tr")];
+  const apply = () => {
+    const t = sel("f-ticker").value, a = sel("f-action").value, o = sel("f-outcome").value;
+    let shown = 0;
+    for (const r of rows) {
+      const ok = (!t || r.dataset.ticker === t) && (!a || r.dataset.action === a) && (!o || r.dataset.outcome === o);
+      r.hidden = !ok;
+      if (ok) shown++;
+    }
+    sel("f-count").textContent = `${shown} / ${rows.length} dòng`;
+  };
+  for (const id of ["f-ticker", "f-action", "f-outcome"]) sel(id).addEventListener("change", apply);
+  apply();
+}
+</script>
+<script>
+{
+  const label = () => { for (const c of document.querySelectorAll(".stack td:not([data-l])")) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest("table").rows[0].cells[i]?.textContent || ""; } };
+  label();
+}
+</script>
+</body>
+</html>

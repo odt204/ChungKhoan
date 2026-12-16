@@ -1,0 +1,49 @@
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--card:light-dark(#fff4f0,#271e1a);--ink:light-dark(#1a1817,#f3e9e4);--soft:light-dark(#5b524e,#bfb1aa);--rule:light-dark(#e9c3b8,#3d302a);--buy:light-dark(#0d7680,#3fb6c0);--sell:light-dark(#990f3d,#ff6f96);--hold:light-dark(#5b524e,#bfb1aa);--warn:light-dark(#fff1c7,#3a2f12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-inline:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(30px,5vw,50px);line-height:1.05;font-weight:800;margin:6px 0 12px}
+h2{font-size:clamp(24px,3.4vw,34px);line-height:1.1;font-weight:800;margin:0 0 16px}
+h3{font-size:18px;margin:18px 0 6px}
+p{margin:0 0 10px;max-width:70ch}
+.meta{color:var(--soft);font-size:14px}
+.brand{font-weight:800;font-size:15px}
+.warn{background:var(--warn);border-left:4px solid var(--sell);padding:10px 14px;margin:14px 0;font-size:15px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin-top:20px}
+.tile{background:var(--card);padding:14px 16px;text-decoration:none;color:inherit;display:block}
+.tile b{font-size:22px}
+.act{display:inline-block;font-weight:800;color:#fff;padding:2px 10px;font-size:15px}
+.MUA{background:var(--buy)}.BÁN{background:var(--sell)}.GIỮ{background:var(--hold)}
+.up{color:var(--buy)}.down{color:var(--sell)}
+.stock{border-top:2px solid var(--ink)}
+.grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:860px){.grid{grid-template-columns:minmax(0,1fr)}}
+.chart{width:100%;height:clamp(260px,42vw,420px);background:var(--card)}
+.legend{font-size:13px;color:var(--soft);margin-top:6px}
+.do{background:var(--card);padding:14px 16px;font-size:17px}
+.conf{display:flex;align-items:center;gap:10px;margin-top:10px}
+.bar{flex:1;height:10px;background:var(--rule)}
+.bar i{display:block;height:100%;background:var(--ink)}
+ul{padding-left:20px;margin:6px 0}li{margin:4px 0}
+.news li{font-size:15px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-weight:600;color:var(--soft)}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.verdict{font-weight:600;margin:8px 0 18px}
+details{background:var(--card);padding:10px 14px;margin-top:12px}
+summary{cursor:pointer;font-weight:600}
+footer{font-size:14px;color:var(--soft)}
+a{color:var(--buy)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start;white-space:normal}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--soft)}.stack td:empty{display:none}}
+.nav{display:flex;flex-wrap:wrap;gap:8px 18px;font-weight:600;margin-top:8px}
+.hit{display:inline-block;padding:0 6px;font-weight:600}.đúng{color:var(--buy)}.sai{color:var(--sell)}
+select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;background:var(--card);color:var(--ink);border:1px solid var(--rule)}
+.filters{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:10px 0}
+.big{font-size:clamp(28px,4vw,40px);font-weight:800;line-height:1.1}
+.rowbar{display:grid;grid-template-columns:5em minmax(0,1fr) 4.5em;gap:10px;align-items:center;margin:6px 0}
+tr[hidden]{display:none!important}

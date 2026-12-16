@@ -1,20 +1,21 @@
 {
-  "ACV": {
-    "confidence": 21,
-    "date": "2026-11-23",
-    "notified_at": "2026-11-24T03:18:15+07:00",
-    "signal": "HOLD"
+  "digest_sent": null,
+  "intraday": {
+    "date": null,
+    "sent": {}
   },
-  "FPT": {
-    "confidence": 36,
-    "date": "2026-11-23",
-    "notified_at": "2026-11-24T03:18:15+07:00",
-    "signal": "HOLD"
-  },
-  "HVN": {
-    "confidence": 14,
-    "date": "2026-12-04",
-    "notified_at": "2026-12-05T00:04:20+07:00",
-    "signal": "HOLD"
+  "last_action": {
+    "ACV": {
+      "action": "GIỮ",
+      "date": "2026-12-14"
+    },
+    "FPT": {
+      "action": "GIỮ",
+      "date": "2026-12-14"
+    },
+    "HVN": {
+      "action": "GIỮ",
+      "date": "2026-12-14"
+    }
   }
 }

@@ -1,204 +1,168 @@
-# VNSignal
+# VNSignal v2
 
-Hệ thống phân tích & cảnh báo tín hiệu MUA / BÁN / GIỮ cho **FPT, ACV, HVN**, chạy mỗi ngày sau phiên
-bằng GitHub Actions. Đây là **công cụ hỗ trợ quyết định, không phải trading bot** — không có chức năng đặt lệnh.
+Hệ thống tín hiệu cổ phiếu Việt Nam chạy serverless cho FPT, ACV, HVN:
 
-> Đây là tín hiệu tham khảo, không phải khuyến nghị đầu tư.
+- Dữ liệu: API công khai VCI.
+- Tín hiệu: 4 luật (EMA20/50/200, RSI/MACD, khối lượng đột biến, breakout 20 phiên), gộp thành MUA/BÁN/GIỮ.
+- Sentiment tin tức: Claude Haiku, chỉ điều chỉnh độ tin cậy ±10 điểm.
+- Backtest: luật T+2, phí 0,15%, thuế bán 0,1%, lô 100, trần/sàn theo sàn.
+- Dashboard: GitHub Pages, kèm trang **Kiểm chứng thực tế** (nhật ký tín hiệu thật + tỷ lệ đúng/sai từ 2024).
+- Cảnh báo: Telegram, kèm bot hỏi đáp chạy trên Cloudflare Workers.
 
-## Cài đặt local (Windows 11, PowerShell)
+**Không đặt lệnh, không kết nối tài khoản chứng khoán. Chỉ để tham khảo.**
 
-Production chạy Python **3.11** (bản 3.11 trở lên đều dùng được). Nếu Python cài từ python.org bằng
-Python install manager:
+## 1. Thiết lập trên Windows 11 / PowerShell
 
-```powershell
-py install 3.11
-py -V:3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env   # rồi mở .env điền giá trị
-```
+1. Cài Python 3.11+ từ python.org, kiểm tra bằng lệnh `py -3.11 --version`.
+2. Tạo môi trường ảo: `py -3.11 -m venv .venv`
+3. Kích hoạt: `.\.venv\Scripts\Activate.ps1`
+4. Cài các gói đã pin: `python -m pip install -r requirements.txt`
+5. (Tùy chọn) Cài Node.js 18+ để chạy test bot Worker. Không có Node thì test này tự bỏ qua.
+6. Tạo file local: `Copy-Item .env.example .env`, rồi tự điền giá trị vào `.env`. **Không commit `.env`.**
 
-Mọi dependency cài từ PyPI. Dữ liệu VCI (Vietcap) lấy bằng `requests` gọi thẳng endpoint công khai
-(`vnsignal/data/vci.py`). Trước 16/11/2026 hệ thống dùng thư viện vnstock 4.0.9; từ 10/11/2026 kênh cài bản đó bị gỡ
-và vnstock thế hệ 6 chuyển sang Open API cần khoá, nên adapter gọi trực tiếp các endpoint mà vnstock 4.x đã dùng.
-Đây vẫn là nguồn không chính thức: Vietcap có thể đổi hoặc chặn bất kỳ lúc nào — chạy `smoke-vci` để kiểm tra.
+Các biến môi trường (local đặt trong `.env`, trên GitHub đặt trong Secrets):
 
-## Lệnh
+| Biến | Dùng cho | Bắt buộc |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | Gửi cảnh báo/digest | Có, để nhận Telegram |
+| `TELEGRAM_CHAT_ID` | Chat duy nhất nhận tin | Có |
+| `ANTHROPIC_API_KEY` | Chấm sentiment (`claude-haiku-5-5`) | Không. Thiếu thì tin hiện "chưa chấm" kèm cảnh báo |
+| `VNSIGNAL_BACKTEST_CAPITAL` | Vốn giả định cho backtest (chỉ để làm tròn lô 100; báo cáo chỉ hiện %) | Không. Thiếu thì backtest hiện "chưa có dữ liệu" |
+| `VNSIGNAL_PAGES_URL` | Link dashboard gắn vào tin Telegram | Không |
+| `VNSIGNAL_DATA_DIR` | Đổi thư mục dữ liệu | Không |
 
-Mọi lệnh chạy qua một entry point:
+## 2. Lệnh CLI
 
-```powershell
-.\.venv\Scripts\python.exe -m vnsignal.cli <command>
-```
+Chạy dưới dạng `python -m vnsignal.cli <lệnh>`.
 
 | Lệnh | Việc làm |
 |---|---|
-| `backfill [--force]` | Nạp OHLCV daily từ 2020-01-01 cho mã chưa có dữ liệu (`--force`: tải lại, upsert) |
-| `eod` | Lấy nến mới nhất; bỏ qua nếu đã có; nến hôm nay chỉ ghi khi đã đóng phiên |
-| `fundamentals` | Cập nhật `data/fundamentals/{symbol}.json` |
-| `signals` | Tính tín hiệu BUY/SELL/HOLD cho toàn bộ lịch sử, ghi `data/signals/{symbol}.csv` |
-| `backtest` | Walk-forward (tối ưu 2020–2023, kiểm tra 2024–nay), ghi `reports/backtest_{symbol}.md` |
-| `news` | Tin VCI + RSS CafeF/Vietstock lọc theo mã, dedupe, chấm sentiment, ghi `data/news/{symbol}.jsonl` |
-| `alert [--summary]` | Telegram: chỉ gửi mã đổi tín hiệu so với `data/alert_state.json`; `--summary` gửi 1 tin tổng hợp mọi mã |
-| `build-site` | Sinh dashboard tĩnh vào `site/` (mở `site/index.html` bằng trình duyệt là xem được) |
-| `intraday [--force]` | Trong phiên: giá tạm tính lên dashboard + Telegram khi chạm cắt lỗ/chốt lời (`--force`: chạy cả ngoài giờ) |
-| `run-daily [--backfill]` | Cả chuỗi: backfill (nếu thiếu) → eod → fundamentals → signals → news → alert → build-site |
+| `fetch [--backfill]` | Tải/cập nhật dữ liệu VCI. Chỉ lấy phiên đã đóng (sau 15:05 giờ VN) |
+| `check` | Kiểm tra dữ liệu giá còn mới |
+| `proof [--compare YYYY-MM-DD]` | Số phiên, 5 dòng giá cuối, đối chiếu giá đóng cửa với VCI |
+| `signals` | Tín hiệu phiên đã đóng mới nhất kèm giải thích, SL/TP, tỷ trọng |
+| `backtest` | Walk-forward: in-sample 2020–2023, out-of-sample từ 2024, so với buy-and-hold |
+| `news` | Chấm sentiment cho tin mới. Lỗi thì đánh dấu "chưa chấm" và báo Telegram |
+| `build` | Dựng `data/summary.json`, `site/index.html`, `site/kiem-chung.html` và ghi thêm `data/signal_log.jsonl` (mở trực tiếp bằng `file://` được) |
+| `alert` | Gửi Telegram khi tín hiệu đổi trạng thái, cộng digest cuối ngày (chống gửi trùng) |
+| `intraday [--force]` | Lấy giá tạm tính trong phiên và cảnh báo chạm SL/TP (mỗi mã tối đa 1 lần/ngày, bỏ qua mã BÁN) |
+| `daily` | Chạy lần lượt fetch → check → news → build → alert; bước nào lỗi cũng báo Telegram |
+| `notify-failure --workflow X --run-url URL` | Báo Telegram khi một job GitHub Actions lỗi |
 
-`run-daily`: eod / signals / build-site lỗi thì dừng (exit 1); fundamentals / news / alert lỗi thì log và chạy tiếp.
-Có nến mới → gửi Telegram bản tổng hợp (`alert --summary`); ngày nghỉ (không có nến mới) → chỉ gửi khi tín hiệu đổi.
+Chạy test, hoàn toàn offline: `python -m pytest -q`
 
-Test: `.\.venv\Scripts\python.exe -m pytest -q`
+Xem dashboard ở máy: `python -m vnsignal.cli build`, sau đó mở file `site\index.html` bằng trình duyệt.
 
-Kiểm tra nguồn VCI: `.\.venv\Scripts\python.exe scripts\smoke_vci.py FPT`
+## 3. Cách đọc tín hiệu
 
-## Dữ liệu
+- **MUA** khi điểm tổng hợp ≥ +0,40. **BÁN** khi ≤ −0,40. Các trường hợp còn lại là **GIỮ**.
+- Điểm tổng hợp là trung bình điểm của 4 luật. Mọi chỉ báo chỉ dùng dữ liệu đến hết phiên đang xét.
+- **SL** = giá đóng cửa − 2×ATR14. **TP** = giá đóng cửa + 3×ATR14.
+- **Tỷ trọng** = min(35%, 2% × giá / (giá − SL)).
+- **Độ tin cậy** (0–100) = 100×|điểm tổng hợp| cho mọi hành động. GIỮ thường có độ tin cậy thấp, nghĩa là chưa có tín hiệu rõ, không phải "chắc chắn nên giữ".
+  - Sentiment chỉ cộng/trừ tối đa 10 điểm và không bao giờ đổi hướng MUA/BÁN/GIỮ.
+- Chi tiết giả định của backtest nằm trong lệnh `backtest` và trên dashboard.
+- Schema các file dữ liệu: xem [docs/data-format.md](docs/data-format.md).
 
-| File | Nội dung |
-|---|---|
-| `data/ohlcv/{symbol}.csv` | `date,open,high,low,close,volume` — giá VND **đã điều chỉnh** cổ tức/chia tách |
-| `data/fundamentals/{symbol}.json` | Tổng quan công ty + chỉ số TTM 8 quý gần nhất |
-| `data/signals/{symbol}.csv` | Tín hiệu từng phiên: điểm, BUY/SELL/HOLD, độ tin cậy, SL/TP, tỷ trọng vốn (%), 3 lý do |
-| `data/news/{symbol}.jsonl` | Tin tức đã dedupe kèm điểm sentiment |
-| `data/alert_state.json` | Tín hiệu đã báo gần nhất của từng mã (để chỉ alert khi đổi) |
-| `reports/backtest_{symbol}.md` / `.json` | Kết quả backtest (chỉ %) |
+## 4. Kiểm chứng độ thực tế (trang `kiem-chung.html`)
 
-Ghi chú về dữ liệu VCI:
+Dashboard có thêm trang **Kiểm chứng thực tế** (link trên thanh điều hướng). Trang này trả lời câu hỏi "tín hiệu có đúng không?" bằng dữ liệu thật, không tô vẽ:
 
-- VCI trả giá theo nghìn đồng; hệ thống đổi sang VND.
-- Khi có cổ tức/chia tách, VCI điều chỉnh lại toàn bộ giá quá khứ. `eod` tải chồng 14 ngày; nếu giá cũ lệch
-  quá `adjustment_tolerance` thì tự tải lại toàn bộ lịch sử.
-- ACV có 6 phiên 22–29/07/2021 volume = 0 (không có giao dịch) — giữ nguyên như nguồn trả về.
+- **Nhật ký tín hiệu thật** (`data/signal_log.jsonl`): mỗi lần `build` ghi lại đúng điều hệ thống đã nói cho phiên đã đóng (hành động, giá, SL/TP, độ tin cậy). Mỗi (ngày, mã) chỉ ghi một lần, **không bao giờ ghi đè**. Khi đã đủ phiên sau đó, trang tự chấm đúng/sai. Đây là phép thử forward thật sự: nhật ký bắt đầu từ ngày bạn chạy hệ thống mới.
+- **Lịch sử tín hiệu từ 2024** (ngoài mẫu backtest): mọi lần tín hiệu chuyển sang MUA/BÁN, giả định vào ở **giá mở cửa phiên sau**, đo lãi/lỗ sau 5/10/20 phiên.
+  - MUA tính **đúng** nếu chạm TP trước SL trong 20 phiên; **sai** nếu chạm SL trước. Cùng phiên chạm cả hai thì tính SL (thận trọng). Không chạm gì thì xét lãi/lỗ sau 20 phiên.
+  - BÁN tính đúng nếu giá giảm sau 20 phiên.
+  - Có bộ lọc theo mã, hành động, kết quả.
+- **Chất lượng dữ liệu**: số phiên, phiên đầu/cuối, phiên khối lượng 0, nến OHLC bất thường, khoảng trống dài, ngày trùng.
+- Mũi tên MUA/BÁN trên biểu đồ ở trang chính là chính các sự kiện này.
 
-## Tín hiệu
+Cách đọc: tỷ lệ đúng quanh 50% nghĩa là tín hiệu **chưa tốt hơn tung đồng xu** cho mục tiêu đó. Hãy xem cùng lãi/lỗ trung bình và backtest trước khi tin.
 
-Điểm tổng hợp = trung bình có trọng số (trong `config.yaml`) của 4 rule, mỗi rule cho điểm −1..+1:
+## 5. Đưa code lên repo `odt204/ChungKhoan` và chạy trên GitHub
 
-- **trend**: giá so với EMA20/EMA50/EMA200, EMA20 so với EMA50 (có ghi chú khi vừa cắt nhau).
-- **momentum**: RSI14 < 30 (+1) / > 70 (−1); MACD(12,26,9) vừa cắt lên (+1) / xuống (−1), nếu không thì ±0.5 theo histogram.
-- **volume**: volume ≥ 1.5× MA20 xác nhận hướng phiên (+1 phiên tăng / −1 phiên giảm).
-- **support_resistance**: vượt đỉnh 20 phiên (+1) / thủng đáy 20 phiên (−1).
+Repo cũ đã có sẵn: Secrets (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `ANTHROPIC_API_KEY`, `CAPITAL_VND`), Pages deploy bằng GitHub Actions, và cron-job.org gọi `daily.yml`/`intraday.yml`. Code mới **dùng lại tất cả**, không cần tạo lại.
 
-Điểm ≥ `buy_threshold` → BUY, ≤ −`sell_threshold` → SELL, còn lại HOLD. Độ tin cậy = |điểm| × 100.
-Stop-loss = giá − 2×ATR14, take-profit = giá + 3×ATR14. Tỷ trọng vốn cho lệnh mua = min(35%, 2% × giá / (giá − SL));
-số cổ phiếu (làm tròn lô 100) chỉ tính lúc gửi alert bằng `CAPITAL_VND`, không ghi vào file commit.
+> Đừng dùng `gh secret set`: nhập secret qua giao diện web. Không commit `.env`.
 
-## Tin tức & sentiment
+### 5.1. Secrets và Variables (chỉ kiểm tra)
 
-- Nguồn: tin doanh nghiệp từ VCI (không có URL, dedupe theo `news_id`) + RSS CafeF/Vietstock trong `config.yaml`,
-  lọc theo `news_match` / `news_exclude` của từng mã (ví dụ bỏ "FPT Retail" — mã FRT).
-- Dedupe theo hash URL (http/https coi như một); tin đã lưu không bị ghi đè.
-- Chấm điểm −1..+1 bằng Claude (`news.sentiment_model`, mặc định `claude-haiku-5-5`, effort `low`) qua SDK `anthropic`,
-  key lấy từ `ANTHROPIC_API_KEY`. Thiếu key / API lỗi → log warning, tin để chưa chấm, sentiment = 0, lệnh vẫn chạy;
-  lần chạy sau có key sẽ chấm bù.
-- Sentiment chỉ là **modifier**: trung bình điểm tin trong `window_days` ngày gần nhất × 10 cộng vào confidence
-  theo hướng tín hiệu (BUY: tin tốt tăng; SELL: tin xấu tăng; HOLD: không đổi). Không bao giờ đổi BUY/SELL/HOLD.
+Vào **Settings** → **Secrets and variables** → **Actions**:
 
-## Dashboard
+- Cần có: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `ANTHROPIC_API_KEY`.
+- Vốn giả định cho backtest: workflow đọc `VNSIGNAL_BACKTEST_CAPITAL`, nếu không có thì dùng **`CAPITAL_VND` cũ**. Không cần thêm gì.
+- `VNSIGNAL_PAGES_URL` (Variable, tuỳ chọn): mặc định workflow tự dùng `https://odt204.github.io/ChungKhoan/`.
+- **Settings** → **Actions** → **General** → **Workflow permissions**: nếu bước commit dữ liệu báo lỗi quyền, chọn **Read and write permissions**.
+- **Settings** → **Pages** → **Source** phải là **GitHub Actions** (repo cũ đã đặt sẵn).
 
-`build-site` sinh `site/` (không commit, chỉ deploy qua GitHub Actions):
+### 5.2. Chạy thử workflow `daily`
 
-- Viết cho người mới: mỗi thẻ có gợi ý hành động bằng lời thường, độ mạnh (Yếu/Trung bình/Mạnh), 4 dòng "Vì sao?"
-  diễn giải chỉ báo; trang `huong-dan.html` giải thích thuật ngữ, quy tắc T+2/lô/biên độ và giới hạn của hệ thống.
-- `index.html`: 3 thẻ tín hiệu; `{symbol}.html`: so sánh làm-theo-tín-hiệu vs mua-và-giữ, nến + đường trung bình
-  + volume + mũi tên đổi tín hiệu, RSI/MACD/ATR có chú thích, tin tức gắn nhãn Tích cực/Tiêu cực, chi tiết kỹ thuật thu gọn.
-- Dữ liệu chart nằm ở `site/data/{symbol}.json` và được nhúng sẵn vào trang, nên mở trực tiếp bằng `file://`
-  vẫn chạy (cần Internet để tải `lightweight-charts@4.2.3` từ jsDelivr).
-- Thuần HTML/CSS/JS, giao diện sáng/tối theo hệ điều hành, hiển thị tốt từ 375px. Không hiển thị vốn hay số tiền.
+1. Tab **Actions** → **daily** → **Run workflow** → **Run workflow**.
+2. Kết quả đúng:
+   - Job `eod` và `deploy` xanh; `notify-failure` bị bỏ qua (skipped).
+   - https://odt204.github.io/ChungKhoan/ hiện "Phiên YYYY-MM-DD" đúng phiên đã đóng mới nhất (trước 15:05 là phiên hôm trước).
+   - Trang https://odt204.github.io/ChungKhoan/kiem-chung.html mở được.
+   - Telegram nhận digest "tổng kết phiên". Chạy lại cùng ngày sẽ **không** gửi digest lần hai.
+3. Workflow `smoke` tự chạy test mỗi lần push.
+4. Workflow `intraday` (trong giờ 9:00–15:00): mỗi lần chạy commit `data/intraday.json` để bot `/gia` có giá tạm tính; chỉ dựng lại và deploy Pages khi có cảnh báo SL/TP mới.
 
-Xem local:
+### 5.3. cron-job.org (đã có, chỉ kiểm tra)
+
+- Job daily: `POST https://api.github.com/repos/odt204/ChungKhoan/actions/workflows/daily.yml/dispatches`, body `{"ref":"main"}`, header `Authorization: Bearer <PAT>`, `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`. Nên đặt **15:30** thứ 2–6 (giờ VN).
+- Job intraday: giống trên, thay `daily.yml` bằng `intraday.yml`; mỗi 15 phút, thứ 2–6, 9:00–14:45.
+- Bấm **Test run**: GitHub trả **HTTP 204** là thành công. Nếu 401/404 thì PAT hết hạn hoặc thiếu quyền **Actions: Read and write** trên repo `ChungKhoan`.
+- `schedule:` trong workflow chỉ là dự phòng; chạy lặp vẫn an toàn vì digest/cảnh báo chống gửi trùng qua `data/alert_state.json`.
+
+## 6. Bot Telegram trên Cloudflare Workers (thay bot polling cũ)
+
+Bot cũ chạy `getUpdates` trên máy tính, nên tắt máy là bot chết. Bot mới là webhook trên Cloudflare Workers (miễn phí), dùng **cùng bot và cùng token** như trước.
+
+> Khi đã đặt webhook, **không chạy lại bot polling cũ** trên máy: Telegram không cho dùng `getUpdates` khi có webhook.
+
+1. Đăng ký https://dash.cloudflare.com → **Workers & Pages** → **Create** → **Create Worker**, đặt tên `vnsignal-bot` → **Deploy**.
+2. **Edit code**, xoá code mẫu, dán toàn bộ [bot/worker.js](bot/worker.js) → **Deploy**.
+3. **Settings** → **Variables and Secrets**:
+   - Kiểu **Secret**: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` (cùng giá trị như GitHub), `TELEGRAM_WEBHOOK_SECRET` (chuỗi ngẫu nhiên):
+     ```powershell
+     -join ((48..57)+(65..90)+(97..122) | Get-Random -Count 32 | ForEach-Object {[char]$_})
+     ```
+   - Kiểu **Text**:
+     - `SUMMARY_URL` = `https://odt204.github.io/ChungKhoan/data/summary.json`
+     - `INTRADAY_URL` = `https://raw.githubusercontent.com/odt204/ChungKhoan/main/data/intraday.json`
+4. Đặt webhook (token chỉ nằm trong biến tạm của phiên PowerShell):
+   ```powershell
+   $env:TG = "<TOKEN>"
+   Invoke-RestMethod -Method Post -Uri "https://api.telegram.org/bot$($env:TG)/setWebhook" -Body @{
+     url = "https://vnsignal-bot.<subdomain>.workers.dev"
+     secret_token = "<TELEGRAM_WEBHOOK_SECRET>"
+     allowed_updates = '["message"]'
+   }
+   Invoke-RestMethod "https://api.telegram.org/bot$($env:TG)/getWebhookInfo"
+   Remove-Item Env:TG
+   ```
+   `getWebhookInfo` đúng khi `url` là địa chỉ Worker và `last_error_message` trống.
+5. Nhắn `/tomtat` cho bot. Lệnh hỗ trợ: `/tomtat`, `/fpt` `/acv` `/hvn` (hoặc gõ tên mã), `/gia [mã]`, `/tin <mã>`, `/help`.
+
+**Bảo mật bot:** Worker từ chối request không mang đúng `secret_token` (HTTP 401), im lặng với mọi chat khác `TELEGRAM_CHAT_ID`, chỉ đọc dữ liệu công khai.
+
+**Giới hạn:** `/gia` hiện giá tạm tính khi `intraday.json` là của hôm nay (giờ VN), trễ tối đa ~15 phút + cache 1 phút; ngoài giờ hiện giá đóng cửa gần nhất. Gói Free cho tối đa 100.000 request/ngày.
+
+## 7. Kiểm tra repo không chứa secret hay số tiền
 
 ```powershell
-.\.venv\Scripts\python.exe -m vnsignal.cli build-site
-Start-Process site\index.html
+git grep -n -I -E "sk-ant|bot[0-9]{6,}:|ghp_|github_pat_|VNSIGNAL_BACKTEST_CAPITAL=[0-9]"
+git grep -n -I -E "[0-9]{7,}" -- vnsignal tests bot .github docs README.md config.yaml
+git ls-files | Select-String "\.env$"
 ```
 
-## Cảnh báo Telegram
+Kết quả đúng:
+- Lệnh đầu chỉ in ra chính dòng lệnh grep trong README.
+- Lệnh thứ hai chỉ in ra `41898282`. Đây là ID công khai của tài khoản `github-actions[bot]`, nằm trong email commit của workflow.
+- Lệnh thứ ba không tìm thấy `.env`.
+- Dữ liệu giá trong `data/` là giá cổ phiếu công khai, không phải tiền của tài khoản.
 
-- Gửi qua Bot API `sendMessage` với `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`. Thiếu env → warning, không gửi, lệnh không lỗi.
-- `alert`: so tín hiệu mới nhất với `data/alert_state.json`, chỉ gửi mã đổi trạng thái (mã chưa có trong state
-  coi như đổi). State của một mã chỉ cập nhật khi gửi thành công → gửi lỗi sẽ thử lại lần chạy sau.
-- `alert --summary`: một tin tổng hợp mọi mã (đánh dấu mã đổi tín hiệu), gửi kể cả khi không đổi.
-- Message có giá đóng cửa, SL, TP, khối lượng (số cổ phiếu tính từ `CAPITAL_VND`, làm tròn lô 100, chỉ cho MUA),
-  độ tin cậy sau sentiment, 3 lý do; dòng cuối: "Đây là tín hiệu tham khảo, không phải khuyến nghị đầu tư."
+## 8. Giới hạn đã biết
 
-## Setup GitHub
-
-Repo phải **public** (GitHub Pages trên gói Free chỉ dùng được cho repo public). Mọi dữ liệu commit lên repo
-chỉ gồm giá, tín hiệu, %, tin tức — không có vốn hay secret.
-
-### 1. Tạo repo và push
-
-1. Trên github.com: **New repository** → đặt tên (ví dụ `vnsignal`) → **Public** → *không* tick thêm README/.gitignore.
-2. Trên máy (PowerShell, trong thư mục project):
-
-   ```powershell
-   git remote add origin https://github.com/<user>/<repo>.git
-   git push -u origin main
-   ```
-
-### 2. Thêm Secrets
-
-**Settings → Secrets and variables → Actions → New repository secret**, tạo 4 secret (giá trị giống `.env`):
-
-| Secret | Dùng cho |
-|---|---|
-| `CAPITAL_VND` | Tính số cổ phiếu trong tin Telegram (không hiện trên dashboard) |
-| `TELEGRAM_BOT_TOKEN` | Gửi alert |
-| `TELEGRAM_CHAT_ID` | Gửi alert |
-| `ANTHROPIC_API_KEY` | Chấm sentiment tin tức |
-
-Thiếu secret nào thì bước tương ứng chỉ log warning, pipeline vẫn chạy.
-
-### 3. Bật GitHub Pages
-
-**Settings → Pages → Build and deployment → Source: GitHub Actions.** Không chọn branch — site được deploy
-từ artifact của workflow `daily`.
-
-### 4. Chạy thử lần đầu
-
-1. Tab **Actions** → nếu GitHub hỏi, bấm bật workflows cho repo.
-2. Chọn **smoke-vci** → **Run workflow** (nhánh `main`). Workflow này chỉ kiểm tra runner GitHub (ở nước ngoài)
-   gọi được VCI, CafeF, Vietstock. Phải xanh trước khi dùng workflow `daily`.
-3. Chọn **daily** → **Run workflow** (để `backfill` tắt, vì data đã có trong repo). Workflow chạy `run-daily`,
-   commit thay đổi trong `data/` bằng `github-actions[bot]`, rồi deploy `site/` lên Pages.
-4. Dashboard: `https://<user>.github.io/<repo>/` (link cũng hiện ở job **deploy** và Settings → Pages).
-
-`daily` có lịch dự phòng `cron: "20 8 * * 1-5"` (08:20 UTC = 15:20 giờ VN, thứ Hai–thứ Sáu), nhưng lịch của
-GitHub thực tế trễ 7–10 tiếng, nên lần chạy chính nên kích hoạt từ ngoài (mục 5). Ngày lễ VN không có nến mới:
-workflow vẫn chạy nhưng không đổi data và không gửi bản tổng hợp.
-Chọn `backfill = true` khi chạy tay để tải lại toàn bộ lịch sử từ 2020-01-01 (ví dụ sau khi xoá data).
-
-### 5. Kích hoạt đúng giờ (cập nhật trong phiên ~15 phút/lần)
-
-Gọi API `workflow_dispatch` của GitHub thì workflow chạy ngay (khoảng 1–2 phút là xong). Dùng một dịch vụ hẹn giờ
-miễn phí bên ngoài, ví dụ cron-job.org, để gọi:
-
-1. **Tạo token GitHub giới hạn**: GitHub → Settings → Developer settings → Personal access tokens →
-   **Fine-grained tokens** → Generate new token. Repository access: **Only select repositories** → repo này.
-   Permissions → Repository permissions → **Actions: Read and write** (không cấp quyền nào khác). Đặt hạn dùng và
-   ghi nhớ ngày hết hạn. Token chỉ dán vào dịch vụ hẹn giờ, không đưa vào repo hay `.env`.
-2. **Tạo 2 lịch** trên dịch vụ hẹn giờ, múi giờ `Asia/Ho_Chi_Minh`, thứ Hai–thứ Sáu, phương thức **POST**,
-   header `Accept: application/vnd.github+json`, `Authorization: Bearer <token>`,
-   `X-GitHub-Api-Version: 2022-11-28`, body `{"ref":"main"}`:
-
-   | Lịch | URL | Giờ chạy |
-   |---|---|---|
-   | Trong phiên | `https://api.github.com/repos/<user>/<repo>/actions/workflows/intraday.yml/dispatches` | phút 0, 15, 30, 45 của giờ 9–14 |
-   | Sau phiên | `https://api.github.com/repos/<user>/<repo>/actions/workflows/daily.yml/dispatches` | 15:20 |
-3. Bấm chạy thử: GitHub trả **HTTP 204** là đúng; tab Actions hiện một lần chạy `intraday`/`daily` mới.
-
-Workflow `intraday` (lệnh `python -m vnsignal.cli intraday`):
-
-- Lấy nến của phiên đang chạy cho 3 mã, cập nhật dashboard: mỗi thẻ có ô "Giá tạm tính lúc HH:MM".
-  Dữ liệu này không ghi vào `data/ohlcv/` (chỉ nhận nến đã đóng phiên).
-- Gửi Telegram khi giá thấp nhất trong phiên chạm **mức cắt lỗ**, hoặc giá cao nhất chạm **mức chốt lời** của tín hiệu
-  hiện tại (chỉ khi tín hiệu là MUA/GIỮ). Mỗi sự kiện báo **một lần mỗi ngày** (`data/intraday_alerts.json`).
-- Tín hiệu MUA/BÁN/GIỮ **không đổi trong phiên**: vẫn tính theo giá đóng cửa, cập nhật bởi `daily` sau phiên.
-- Ngoài 9:00–15:05 thứ Hai–thứ Sáu, hoặc ngày nghỉ không có nến, workflow tự bỏ qua, không deploy.
-- Giá chậm hơn app công ty chứng khoán (15 phút/lần + Pages cache tới 10 phút). Khi đặt lệnh, xem giá trên app.
-
-### Lưu ý về GitHub Actions
-
-- Lịch `cron` của GitHub **không đúng giờ**: đo thực tế trễ 7–10 tiếng. Vì vậy dùng kích hoạt từ ngoài (mục 5).
-- GitHub **tự tắt scheduled workflow nếu repo không có commit nào trong 60 ngày**. Workflow `daily` tự commit
-  data mỗi ngày giao dịch nên thường không bị; nếu bị tắt, vào tab Actions bật lại.
-- Pages trên gói Free chỉ cho repo public.
+- Giá từ VCI là giá đã điều chỉnh. Trần/sàn trong backtest được tính trên giá điều chỉnh, nên lệch nhẹ ở ngày giao dịch không hưởng quyền.
+- ACV có 6 phiên 22–29/07/2021 khối lượng bằng 0 (giữ nguyên như dữ liệu gốc).
+- VCI chỉ trả tiêu đề tin, không có nội dung, nên sentiment chỉ chấm theo tiêu đề.
+- Kết quả backtest là quá khứ, không đảm bảo tương lai, và không tối ưu tham số.

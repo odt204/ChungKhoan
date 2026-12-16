@@ -1,79 +1,97 @@
-# Giá tạm tính trong phiên + cảnh báo chạm cắt lỗ/chốt lời, cập nhật dashboard.
-# Không có lịch của GitHub (lịch đó trễ hàng giờ): được gọi từ bên ngoài ~15 phút/lần trong giờ giao dịch
-# qua API workflow_dispatch (README, mục "Kích hoạt đúng giờ"). Ngoài giờ giao dịch thì tự bỏ qua.
+# Trong phiên, mỗi 15 phút: giá tạm tính + cảnh báo chạm SL/TP (mỗi mã tối đa 1 lần/ngày, bỏ qua mã BÁN).
+# Mỗi lần chạy trong phiên commit data/intraday.json (bot /gia đọc qua raw GitHub);
+# chỉ dựng lại và deploy Pages khi có cảnh báo mới. Không đặt lệnh.
+# Trigger chính: cron-job.org → workflow_dispatch. Cron GitHub chỉ là fallback.
 name: intraday
 
 on:
   workflow_dispatch:
+  schedule:
+    - cron: "*/15 2-7 * * 1-5" # 09:00–14:45 giờ VN — fallback
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
-
-concurrency:
-  group: intraday
-  cancel-in-progress: true   # lần mới thay lần cũ còn đang chạy
+  contents: read
 
 jobs:
-  run:
+  check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    env:
-      PYTHONIOENCODING: utf-8
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: vnsignal-data
+      cancel-in-progress: false
     outputs:
-      deploy: ${{ steps.intraday.outputs.deploy }}
+      new_alerts: ${{ steps.intraday.outputs.new_alerts }}
+    env:
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      VNSIGNAL_BACKTEST_CAPITAL: ${{ secrets.VNSIGNAL_BACKTEST_CAPITAL || secrets.CAPITAL_VND }}
+      VNSIGNAL_PAGES_URL: ${{ vars.VNSIGNAL_PAGES_URL || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+      PYTHONIOENCODING: utf-8
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.11"
           cache: pip
-
-      - name: Cài dependency
-        run: python -m pip install -r requirements.txt
-
-      - name: intraday
+      - run: python -m pip install -r requirements.txt
+      - name: Giá tạm tính + cảnh báo SL/TP
         id: intraday
-        env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python -m vnsignal.cli intraday
-
-      # Chỉ khi vừa gửi cảnh báo mới có thay đổi: lưu lại để không báo trùng trong ngày.
-      - name: Commit trạng thái cảnh báo
-        if: ${{ !cancelled() }}
+      - name: Dựng site khi có cảnh báo mới
+        if: ${{ steps.intraday.outputs.new_alerts == 'true' }}
+        run: python -m vnsignal.cli build
+      - name: Commit giá tạm tính + trạng thái cảnh báo
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/intraday_alerts.json 2>/dev/null || true
-          if git diff --cached --quiet; then
-            echo "Không có cảnh báo mới"
-          else
-            git commit -m "data: cảnh báo trong phiên $(TZ=Asia/Ho_Chi_Minh date '+%Y-%m-%d %H:%M') (giờ VN)"
+          git add data
+          if ! git diff --cached --quiet; then
+            STAMP=$(python -c "from datetime import datetime; from zoneinfo import ZoneInfo; print(datetime.now(ZoneInfo('Asia/Ho_Chi_Minh')).strftime('%Y-%m-%d %H:%M'))")
+            git commit -m "data: giá trong phiên ${STAMP} (giờ VN)"
             git pull --rebase origin "${GITHUB_REF_NAME}"
             git push origin "HEAD:${GITHUB_REF_NAME}"
           fi
-
-      - name: Upload site
-        if: ${{ steps.intraday.outputs.deploy == 'true' }}
-        uses: actions/upload-pages-artifact@v5
+      - name: Đóng gói Pages
+        if: ${{ steps.intraday.outputs.new_alerts == 'true' }}
+        uses: actions/upload-pages-artifact@v5.0.0
         with:
           path: site
 
   deploy:
-    needs: run
-    if: ${{ needs.run.outputs.deploy == 'true' }}
+    needs: check
+    if: ${{ needs.check.outputs.new_alerts == 'true' }}
     runs-on: ubuntu-latest
-    # Chung khoá với daily.yml: hai workflow không deploy Pages cùng lúc.
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     concurrency:
-      group: pages-deploy
+      group: pages
       cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - name: Deploy GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v5.0.1
+
+  notify-failure:
+    needs: [check, deploy]
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Báo Telegram (lỗi gửi không che lỗi gốc)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PYTHONIOENCODING: utf-8
+        run: python -m vnsignal.cli notify-failure --workflow intraday --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

@@ -1,46 +1,45 @@
-# Kiểm tra runner GitHub (đặt ở nước ngoài) có gọi được nguồn VCI hay không.
-# Chỉ chạy thủ công: tab Actions → smoke-vci → Run workflow.
-name: smoke-vci
+# Chạy toàn bộ test (offline, không gọi mạng; gồm cả test bot Worker bằng Node).
+name: smoke
 
 on:
   workflow_dispatch:
+  push:
+  pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  smoke:
+  test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       PYTHONIOENCODING: utf-8
     steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.11"
           cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: pytest
+        run: python -m pytest -q
 
-      - name: Cài dependency
-        run: python -m pip install -r requirements.txt
-
-      - name: Chẩn đoán kết nối (không làm fail job)
-        run: |
-          for url in \
-            https://trading.vietcap.com.vn/api/ \
-            https://iq.vietcap.com.vn/api/iq-insight-service/v1/company/FPT \
-            https://cafef.vn/thi-truong-chung-khoan.rss \
-            https://vietstock.vn/144/chung-khoan.rss ; do
-            code=$(curl -s -o /dev/null -L --max-time 20 -w '%{http_code} %{time_total}s' "$url" || echo "lỗi kết nối")
-            echo "$url -> $code"
-          done
-
-      - name: Smoke VCI — FPT
-        run: python scripts/smoke_vci.py FPT
-
-      - name: Smoke VCI — ACV
-        run: python scripts/smoke_vci.py ACV
-
-      - name: Smoke VCI — HVN
-        run: python scripts/smoke_vci.py HVN
+  notify-failure:
+    needs: test
+    if: ${{ failure() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.11"
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - name: Báo Telegram (lỗi gửi không che lỗi gốc)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PYTHONIOENCODING: utf-8
+        run: python -m vnsignal.cli notify-failure --workflow smoke --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"

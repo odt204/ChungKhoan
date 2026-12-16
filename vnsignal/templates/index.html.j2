@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VNSignal tín hiệu cổ phiếu</title>
+<meta name="claude:search" content="Bảng tín hiệu MUA, BÁN, GIỮ hằng ngày cho cổ phiếu FPT, ACV, HVN với biểu đồ nến, lý do, độ tin cậy và báo cáo backtest so với buy-and-hold. Trang tĩnh nền hồng nhạt, chữ đậm, kiểu đồ họa báo chí tài chính. Còn gọi là dashboard tín hiệu chứng khoán.">
+<meta name="vnsignal:session-date" content="{{ summary.session_date or '' }}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+{% include "_style.j2" %}</style>
+</head>
+<body>
+{% set t = summary.tickers %}
+{% set buys = t.values()|selectattr("action","equalto","MUA")|map(attribute="ticker")|list %}
+{% set sells = t.values()|selectattr("action","equalto","BÁN")|map(attribute="ticker")|list %}
+<header class="band">
+<div class="wrap">
+<div class="brand">VNSignal</div>
+<nav class="nav"><a href="index.html">Tín hiệu hôm nay</a><a href="#backtest">Backtest</a><a href="kiem-chung.html">Kiểm chứng thực tế</a><a href="#huong-dan">Hướng dẫn</a></nav>
+<h1>{% if summary.session_date %}Phiên {{ summary.session_date }}: {% if not buys and not sells %}cả {{ t|length }} mã đều GIỮ{% else %}{% if buys %}MUA {{ buys|join(", ") }}{% endif %}{% if buys and sells %}; {% endif %}{% if sells %}BÁN {{ sells|join(", ") }}{% endif %}{% endif %}{% else %}Chưa có dữ liệu{% endif %}</h1>
+<p class="meta">Tín hiệu tính trên phiên đã đóng cửa gần nhất ({{ summary.session_date or "chưa có dữ liệu" }}). Cập nhật {{ summary.generated_at }} (giờ Việt Nam).{% if summary.intraday_updated_at %} Giá tạm tính trong phiên cập nhật {{ summary.intraday_updated_at }}.{% endif %}</p>
+{% for w in summary.warnings %}<div class="warn">Cảnh báo: {{ w }}</div>{% endfor %}
+<div class="tiles">
+{% for code, s in t.items() %}
+<a class="tile" href="#{{ code|lower }}">
+<b>{{ code }}</b> <span class="act {{ s.action }}">{{ s.action }}</span><br>
+{% if s.close is not none %}{{ s.close|vnd }} đ <span class="{{ 'up' if (s.change_pct or 0) >= 0 else 'down' }}">{{ s.change_pct|pct }}</span><br>{% endif %}
+<span class="meta">Độ tin cậy: {{ s.confidence if s.confidence is not none else "chưa có dữ liệu" }}{% if s.confidence is not none %}/100 · {{ s.confidence_label }}{% endif %}</span>
+</a>
+{% endfor %}
+</div>
+</div>
+</header>
+
+{% for code, s in t.items() %}
+<section class="band stock" id="{{ code|lower }}">
+<div class="wrap">
+<h2>{{ code }} · {{ s.name }}{% if s.exchange %} <span class="meta">({{ s.exchange }})</span>{% endif %}</h2>
+<div class="grid">
+<div>
+<div class="chart" id="chart-{{ code }}" role="img" aria-label="Biểu đồ nến {{ code }} với EMA20, EMA50, EMA200, mức cắt lỗ và chốt lời"></div>
+<div class="legend">Nến ngày (giá điều chỉnh VCI) · EMA20 · EMA50 · EMA200 · đường SL/TP · mũi tên MUA/BÁN là các lần tín hiệu đổi trạng thái (xem <a href="kiem-chung.html">Kiểm chứng</a>). <noscript>Cần bật JavaScript để xem biểu đồ.</noscript></div>
+{% if s.intraday %}<p class="meta">Giá tạm tính trong phiên: {{ s.intraday.price|vnd }} đ (cao {{ s.intraday.high|vnd }}, thấp {{ s.intraday.low|vnd }}) lúc {{ s.intraday.time }} — chưa phải giá đóng cửa.</p>{% endif %}
+</div>
+<div>
+<div class="do">
+<h3 style="margin-top:0">Nên làm gì</h3>
+<p><span class="act {{ s.action }}">{{ s.action }}</span></p>
+<p>{{ s.advice }}</p>
+<div class="conf"><span>Độ tin cậy</span><div class="bar"><i style="width:{{ s.confidence or 0 }}%"></i></div><b>{{ s.confidence if s.confidence is not none else "–" }}</b></div>
+<p class="meta">{{ s.confidence_label }} · kỹ thuật {{ s.technical_confidence if s.technical_confidence is not none else "–" }}, sentiment {{ "%+d"|format(s.sentiment_adjustment or 0) }} (sentiment: {{ s.sentiment.status }})</p>
+</div>
+{% if s.sentiment.status == "chưa chấm" %}<div class="warn">Sentiment chưa chấm{% if s.sentiment.warning %}: {{ s.sentiment.warning }}{% endif %}. Độ tin cậy chỉ dựa trên kỹ thuật.</div>{% endif %}
+<h3>Vì sao?</h3>
+<ul>{% for r in s.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+<h3>Tin gần đây</h3>
+{% if s.sentiment.news %}
+<ul class="news">{% for n in s.sentiment.news %}<li>{{ n.date }} · {{ n.title }} — <i>{{ n.label if n.status == "đã chấm" else "chưa chấm" }}</i></li>{% endfor %}</ul>
+{% else %}<p class="meta">Không có tin trong 7 ngày gần nhất.</p>{% endif %}
+</div>
+</div>
+</div>
+</section>
+{% endfor %}
+
+<section class="band stock" id="backtest">
+<div class="wrap">
+<h2>Backtest trung thực: chiến lược so với mua và giữ</h2>
+<p>Chạy trên dữ liệu VCI thật đã lưu, theo luật T+2 (bán chiều T+2), phí 0,15%, thuế bán 0,1%, lô 100, trần/sàn theo sàn. Tham số không được tối ưu. Đây không phải lời hứa lợi nhuận.</p>
+{% for code, s in t.items() %}
+<h3>{{ code }}</h3>
+{% if s.backtest.status != "ok" %}
+<p class="meta">Chưa có dữ liệu: {{ s.backtest.reason }}</p>
+{% else %}
+{% for key, b in s.backtest.periods.items() %}
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>{{ b.label }} ({{ b.strategy.start }} → {{ b.strategy.end }})</th><th>CAGR</th><th>Tổng lợi nhuận</th><th>Max drawdown</th><th>Win rate</th><th>Số lệnh đóng</th></tr></thead>
+<tbody>
+<tr><td>Chiến lược</td><td class="n">{{ b.strategy.cagr|pct }}</td><td class="n">{{ b.strategy.total_return|pct }}</td><td class="n">{{ b.strategy.max_drawdown|pct }}</td><td class="n">{{ b.strategy.win_rate|pct(false) if b.strategy.win_rate is not none else "chưa có dữ liệu" }}</td><td class="n">{{ b.strategy.closed_trades }}</td></tr>
+<tr><td>Mua và giữ</td><td class="n">{{ b.buy_and_hold.cagr|pct }}</td><td class="n">{{ b.buy_and_hold.total_return|pct }}</td><td class="n">{{ b.buy_and_hold.max_drawdown|pct }}</td><td class="n">không áp dụng</td><td class="n">1 lần mua</td></tr>
+</tbody>
+</table>
+</div>
+<p class="verdict">{{ verdict_text(b) }}</p>
+{% endfor %}
+{% endif %}
+{% endfor %}
+<details><summary>Giả định và giới hạn của backtest</summary><ul>{% for a in assumptions %}<li>{{ a }}</li>{% endfor %}</ul></details>
+</div>
+</section>
+
+<section class="band stock" id="huong-dan">
+<div class="wrap">
+<h2>Hướng dẫn sử dụng cho người mới</h2>
+<ul>
+<li><b>MUA</b>: ít nhất đa số trong 4 luật (xu hướng EMA, động lượng RSI/MACD, khối lượng đột biến, vượt đỉnh 20 phiên) cùng ủng hộ tăng; điểm tổng hợp ≥ +0,40.</li>
+<li><b>BÁN</b>: điểm tổng hợp ≤ −0,40, các luật nghiêng về giảm.</li>
+<li><b>GIỮ</b>: tín hiệu chưa rõ; không có hành động mới.</li>
+<li><b>Độ tin cậy</b> (0–100): mức đồng thuận của 4 luật = 100 × |điểm tổng hợp|. Với GIỮ, độ tin cậy thường thấp, nghĩa là chưa có tín hiệu rõ, không phải "chắc chắn nên giữ". Tin tức chỉ cộng/trừ tối đa 10 điểm và không bao giờ đổi MUA/BÁN/GIỮ. Nhãn: Cao ≥ 70, Trung bình 40–69, Thấp &lt; 40.</li>
+<li><b>Cắt lỗ (SL)</b> = giá đóng cửa − 2 × ATR14; <b>chốt lời (TP)</b> = giá đóng cửa + 3 × ATR14. <b>Tỷ trọng tối đa</b> = min(35%, 2% × giá / (giá − SL)) — tức nếu chạm SL bạn mất khoảng 2% tổng vốn.</li>
+<li>Tín hiệu chỉ dùng phiên đã đóng cửa (sau 15:05 giờ Việt Nam). Cổ phiếu mua hôm nay chỉ bán được từ chiều T+2.</li>
+<li>Hệ thống không đặt lệnh. Bạn tự quyết định và tự đặt lệnh trên ứng dụng của công ty chứng khoán.</li>
+</ul>
+<p class="meta">Dữ liệu cho ứng dụng khác: <a href="data/summary.json">data/summary.json</a> (không chứa secret hay số tiền tài khoản).</p>
+</div>
+</section>
+
+<footer class="band">
+<div class="wrap">
+<p>{{ summary.disclaimer }}</p>
+<p>Nguồn dữ liệu: API công khai VCI. Biểu đồ: <a href="https://www.tradingview.com/">TradingView Lightweight Charts™</a> v{{ chart_lib_version }} (Apache-2.0), Copyright © TradingView, Inc.</p>
+</div>
+</footer>
+
+<script id="vnsignal-data" type="application/json">{{ data_json|safe }}</script>
+<script>{{ chart_lib|safe }}</script>
+<script>
+{
+  const data = JSON.parse(document.getElementById("vnsignal-data").textContent);
+  const probe = document.createElement("span");
+  document.body.appendChild(probe);
+  const resolve = v => { probe.style.color = v; return getComputedStyle(probe).color; };
+  const charts = [];
+  const draw = () => {
+    charts.splice(0).forEach(c => c.remove());
+    const ink = resolve("var(--ink)"), soft = resolve("var(--soft)"), rule = resolve("var(--rule)");
+    const buy = resolve("var(--buy)"), sell = resolve("var(--sell)"), card = resolve("var(--card)");
+    for (const [code, c] of Object.entries(data.charts)) {
+      const el = document.getElementById("chart-" + code);
+      if (!el || !window.LightweightCharts) continue;
+      const L = window.LightweightCharts;
+      const chart = L.createChart(el, {
+        autoSize: true,
+        layout: { background: { color: card }, textColor: ink, attributionLogo: true },
+        grid: { vertLines: { color: rule }, horzLines: { color: rule } },
+        rightPriceScale: { borderColor: rule }, timeScale: { borderColor: rule },
+        localization: { priceFormatter: p => Math.round(p).toLocaleString("vi-VN") },
+      });
+      const candles = chart.addSeries(L.CandlestickSeries, {
+        upColor: buy, downColor: sell, borderVisible: false, wickUpColor: buy, wickDownColor: sell,
+      });
+      candles.setData(c.candles);
+      const lines = [["ema20", soft, 1], ["ema50", buy, 1], ["ema200", ink, 2]];
+      for (const [key, color, width] of lines) {
+        const s = chart.addSeries(L.LineSeries, { color, lineWidth: width, priceLineVisible: false, lastValueVisible: false });
+        s.setData(c[key]);
+      }
+      const times = new Set(c.candles.map(k => k.time));
+      const marks = ((data.markers || {})[code] || []).filter(m => times.has(m.time)).map(m => m.action === "MUA"
+        ? { time: m.time, position: "belowBar", color: buy, shape: "arrowUp", text: "MUA" }
+        : { time: m.time, position: "aboveBar", color: sell, shape: "arrowDown", text: "BÁN" });
+      if (marks.length && L.createSeriesMarkers) L.createSeriesMarkers(candles, marks);
+      const lv = data.tickers[code] || {};
+      if (lv.stop_loss) candles.createPriceLine({ price: lv.stop_loss, color: sell, lineStyle: 2, title: "SL" });
+      if (lv.take_profit) candles.createPriceLine({ price: lv.take_profit, color: buy, lineStyle: 2, title: "TP" });
+      chart.timeScale().fitContent();
+      charts.push(chart);
+    }
+  };
+  draw();
+  const mq = window.matchMedia("(prefers-color-scheme: dark)");
+  mq.addEventListener("change", draw);
+  const themeObs = new MutationObserver(draw);
+  themeObs.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+}
+</script>
+<script>
+{
+  const label = () => { for (const c of document.querySelectorAll(".stack td:not([data-l])")) { let i = 0, p = c; while ((p = p.previousElementSibling)) i += p.colSpan; c.dataset.l = c.closest("table").rows[0].cells[i]?.textContent || ""; } };
+  label();
+  const stackObs = new MutationObserver(label);
+  stackObs.observe(document.body, { childList: true, subtree: true });
+}
+</script>
+</body>
+</html>

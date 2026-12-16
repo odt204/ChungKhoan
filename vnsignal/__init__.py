@@ -1,1 +1,3 @@
-"""VNSignal: phân tích & cảnh báo tín hiệu cho FPT, ACV, HVN."""
+"""VNSignal data pipeline package."""
+
+__version__ = "2.0.0"
