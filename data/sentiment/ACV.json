@@ -7,7 +7,7 @@
       "title": "ACV: Tài liệu họp Đại hội đồng cổ đông"
     },
     "6b1b32641771c797aabb2007": {
-      "error": "thiếu ANTHROPIC_API_KEY trong environment",
+      "error": "API key không hợp lệ hoặc đã hết hạn (HTTP 401)",
       "publicDate": "2026-12-10T10:11:00",
       "status": "chưa chấm",
       "title": "ACV: Tài liệu họp Đại hội đồng cổ đông"

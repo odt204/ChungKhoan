@@ -1,3 +1,6 @@
 {"action": "GIỮ", "close": 35000.0, "composite": -0.25, "confidence": 25, "date": "2026-12-15", "logged_at": "2026-12-16T10:03:27+07:00", "stop_loss": 33150.0, "take_profit": 37776.0, "ticker": "ACV"}
 {"action": "GIỮ", "close": 48700.0, "composite": 0.167, "confidence": 17, "date": "2026-12-15", "logged_at": "2026-12-16T10:03:27+07:00", "stop_loss": 45273.0, "take_profit": 53840.0, "ticker": "FPT"}
 {"action": "GIỮ", "close": 22550.0, "composite": 0.083, "confidence": 8, "date": "2026-12-15", "logged_at": "2026-12-16T10:03:27+07:00", "stop_loss": 20922.0, "take_profit": 24991.0, "ticker": "HVN"}
+{"action": "GIỮ", "close": 35100.0, "composite": -0.25, "confidence": 25, "date": "2026-12-16", "logged_at": "2026-12-17T02:28:16+07:00", "stop_loss": 33325.0, "take_profit": 37763.0, "ticker": "ACV"}
+{"action": "GIỮ", "close": 47750.0, "composite": -0.083, "confidence": 8, "date": "2026-12-16", "logged_at": "2026-12-17T02:28:16+07:00", "stop_loss": 44390.0, "take_profit": 52791.0, "ticker": "FPT"}
+{"action": "GIỮ", "close": 22200.0, "composite": 0.083, "confidence": 8, "date": "2026-12-16", "logged_at": "2026-12-17T02:28:16+07:00", "stop_loss": 20567.0, "take_profit": 24649.0, "ticker": "HVN"}

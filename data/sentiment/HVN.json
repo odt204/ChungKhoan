@@ -1,7 +1,7 @@
 {
   "items": {
     "6b1c83e01771c797aabd206a": {
-      "error": "thiếu ANTHROPIC_API_KEY trong environment",
+      "error": "API key không hợp lệ hoặc đã hết hạn (HTTP 401)",
       "publicDate": "2026-12-11T09:07:51",
       "status": "chưa chấm",
       "title": "HVN: CBTT chủ trương ký phụ lục gia hạn hợp đồng thuê trang thiết bị mặt đất giữa TCT VIAGS"
