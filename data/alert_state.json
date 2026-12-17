@@ -1,5 +1,5 @@
 {
-  "digest_sent": "2026-12-16",
+  "digest_sent": "2026-12-17",
   "intraday": {
     "date": null,
     "sent": {}
@@ -7,15 +7,15 @@
   "last_action": {
     "ACV": {
       "action": "GIỮ",
-      "date": "2026-12-16"
+      "date": "2026-12-17"
     },
     "FPT": {
       "action": "GIỮ",
-      "date": "2026-12-16"
+      "date": "2026-12-17"
     },
     "HVN": {
       "action": "GIỮ",
-      "date": "2026-12-16"
+      "date": "2026-12-17"
     }
   }
 }

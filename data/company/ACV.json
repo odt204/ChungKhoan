@@ -1,11 +1,11 @@
 {
   "analyst": "Han Nguyen",
-  "averageMatchValue1Month": 15983235371.428572,
-  "averageMatchVolume1Month": 440757.0,
+  "averageMatchValue1Month": 15576969309.52381,
+  "averageMatchVolume1Month": 431195.0,
   "bank": false,
   "comGroupCode": "UpcomIndex",
   "comTypeCode": "CT",
-  "currentPrice": 35000.0,
+  "currentPrice": 35100.0,
   "dividendPerShareTsr": 0.0,
   "enOrganName": "Airports Corporation of Vietnam",
   "enOrganShortName": "Airports of Vietnam",
@@ -25,7 +25,7 @@
   "listing": true,
   "listingDate": "2016-11-21T00:00:00",
   "lowestPrice1Year": 34200.0,
-  "marketCap": 125076843263045.0,
+  "marketCap": 125506722145805.0,
   "maximumForeignPercentage": 0.49,
   "numberOfSharesMktCap": 3582324023.0,
   "organCode": "ACVN",
@@ -37,7 +37,7 @@
     "version": "20260829"
   },
   "profile": "<div style=\"font-family: Arial; font-size: 10pt\"> <p>Tổng Công ty Cảng Hàng không Việt Nam (ACV) được thành lập vào năm 2012 trên cơ sở hợp nhất Tổng Công ty Cảng Hàng không Miền Bắc, Tổng Công ty Cảng Hàng không miền Trung và Tổng Công ty Cảng Hàng không Miền Nam. Tổng Công ty chính thức hoạt động theo mô hình công ty cổ phần từ năm 2016. ACV là đơn vị duy nhất quản lý, vận hành và khai thác toàn bộ hệ thống 22 Cảng hàng không trên toàn lãnh thổ Việt Nam bao gồm 10 cảng hàng không quốc tế và 12 cảng hàng không nội địa. Năm 2025, ACV đã đảm bảo tuyệt đối an ninh, an toàn cho hơn 120 triệu hành khách và 737 nghìn lượt hạ cất cánh. Cảng HKQT Nội Bài được cấp chứng nhận AHA (Airport Health Accreditation), là một trong 118 sân bay trên thế giới được cấp chứng nhận AHA.</p> </div>",
-  "projectedTSRPercentage": 0.2371428571,
+  "projectedTSRPercentage": 0.2336182336,
   "rating": "M-PF",
   "ratingAsOf": "19-Aug-26",
   "sector": "Industrial Goods & Services",
@@ -46,7 +46,7 @@
   "tag": null,
   "targetPrice": 43300.0,
   "ticker": "ACV",
-  "upsideToTargetPercent": 0.2371428571,
+  "upsideToTargetPercent": 0.2336182336,
   "viOrganName": "Tổng Công ty Cảng Hàng không Việt Nam - CTCP",
   "viOrganShortName": "Cảng Hàng không VN"
 }

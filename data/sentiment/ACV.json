@@ -11,6 +11,12 @@
       "publicDate": "2026-12-10T10:11:00",
       "status": "chưa chấm",
       "title": "ACV: Tài liệu họp Đại hội đồng cổ đông"
+    },
+    "6b231b5c1771c797aac69d14": {
+      "error": "API key không hợp lệ hoặc đã hết hạn (HTTP 401)",
+      "publicDate": "2026-12-16T16:39:00",
+      "status": "chưa chấm",
+      "title": "ACV: Nghị quyết Hội đồng quản trị"
     }
   },
   "ticker": "ACV"
