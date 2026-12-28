@@ -1,7 +1,7 @@
 {
   "analyst": "Han Nguyen",
-  "averageMatchValue1Month": 25247691638.636364,
-  "averageMatchVolume1Month": 1124179.0,
+  "averageMatchValue1Month": 22813021695.454544,
+  "averageMatchVolume1Month": 1029400.0,
   "bank": false,
   "comGroupCode": "VNINDEX",
   "comTypeCode": "CT",
@@ -12,7 +12,7 @@
   "enProfile": "<div style=\"font-family: Arial; font-size: 10pt; text-align: justify\">Vietnam Airlines Joint Stock Company (HVN), formerly known as Civil Aviation Administration, was established in January 1956. The main production activity of the Corporation is to provide air transport services. Vietnam Airlines officially operated under the model of a joint stock company since 2015. HVN is one of Vietnam’s large-scale airline operators, with a fleet of more than 100 aircraft and an extensive network covering the domestic market as well as key international routes to Northeast Asia, Europe and Australia. In 2025, the company carried around 25.6 million passengers and over 344 thousand tonnes of cargo, while maintaining a load factor of approximately 82%. HVN has been listed on the Ho Chi Minh City Stock Exchange (HOSE) since April 2019</div>",
   "firstPrice": 28000,
   "firstVolume": 0,
-  "foreignerPercentage": 0.08618292,
+  "foreignerPercentage": 0.08614403,
   "freeFloat": 244252610,
   "freeFloatPercentage": 0.0785000001,
   "fundInfo": null,
