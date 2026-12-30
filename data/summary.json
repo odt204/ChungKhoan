@@ -1,40 +1,48 @@
 {
   "disclaimer": "Thông tin chỉ mang tính tham khảo, không phải khuyến nghị đầu tư. Hệ thống không đặt lệnh và không kết nối tài khoản chứng khoán. Kết quả quá khứ không đảm bảo tương lai.",
-  "generated_at": "2026-12-30T00:15:47+07:00",
+  "generated_at": "2026-12-31T00:00:07+07:00",
   "intraday_updated_at": null,
   "schema_version": 1,
-  "session_date": "2026-12-29",
+  "session_date": "2026-12-30",
   "tickers": {
     "ACV": {
-      "action": "GIỮ",
-      "advice": "Chưa có tín hiệu rõ ràng (GIỮ). Đang có cổ phiếu thì tiếp tục giữ và theo dõi mức cắt lỗ 28.977; chưa có thì chưa nên mua.",
+      "action": "BÁN",
+      "advice": "Tín hiệu BÁN: không nên mua mới. Nếu đang nắm giữ, cân nhắc giảm hoặc thoát vị thế.",
       "backtest": {
         "reason": "thiếu VNSIGNAL_BACKTEST_CAPITAL nên chưa chạy backtest",
         "status": "chưa có dữ liệu"
       },
-      "change_pct": -0.0032,
-      "close": 31300.0,
-      "composite": -0.375,
-      "confidence": 38,
-      "confidence_label": "Thấp",
+      "change_pct": -0.0256,
+      "close": 30500.0,
+      "composite": -0.625,
+      "confidence": 62,
+      "confidence_label": "Trung bình",
       "exchange": "UPCOM",
       "intraday": null,
       "name": "Tổng Công ty Cảng Hàng không Việt Nam - CTCP",
       "reasons": [
-        "Xu hướng giảm (-1.00): giá 31.300, EMA20 34.191, EMA50 36.327, EMA200 41.792.",
-        "Động lượng (-0.50): RSI14 = 27.7 (quá bán), MACD histogram âm.",
-        "Khối lượng bình thường (0): bằng 0.9 lần TB 20 phiên.",
-        "Chưa breakout (0): giá nằm trong vùng 30.800–36.800.",
-        "Điểm tổng hợp -0.38 (MUA nếu ≥ +0,40; BÁN nếu ≤ -0,40) → GIỮ."
+        "Xu hướng giảm (-1.00): giá 30.500, EMA20 33.839, EMA50 36.098, EMA200 41.679.",
+        "Động lượng (-0.50): RSI14 = 25.1 (quá bán), MACD histogram âm.",
+        "Khối lượng bình thường (0): bằng 1.1 lần TB 20 phiên.",
+        "Breakdown (-1): đóng cửa thủng đáy 20 phiên 30.700.",
+        "Điểm tổng hợp -0.62 (MUA nếu ≥ +0,40; BÁN nếu ≤ -0,40) → BÁN."
       ],
       "scores": {
-        "breakout": 0.0,
+        "breakout": -1.0,
         "momentum": -0.5,
         "trend": -1.0,
         "volume": 0.0
       },
       "sentiment": {
         "news": [
+          {
+            "date": "2026-12-29",
+            "label": null,
+            "reason": null,
+            "score": null,
+            "status": "chưa chấm",
+            "title": "ACV tăng vốn điều lệ hơn 12.684 tỷ đồng"
+          },
           {
             "date": "2026-12-28",
             "label": null,
@@ -49,13 +57,13 @@
         "warning": "Có tin chưa chấm sentiment: API key không hợp lệ hoặc đã hết hạn (HTTP 401)"
       },
       "sentiment_adjustment": 0,
-      "session_date": "2026-12-29",
+      "session_date": "2026-12-30",
       "status": "ok",
-      "stop_loss": 28977.0,
-      "take_profit": 34785.0,
-      "technical_confidence": 38,
+      "stop_loss": 28157.0,
+      "take_profit": 34014.0,
+      "technical_confidence": 62,
       "ticker": "ACV",
-      "weight": 0.2695
+      "weight": 0.2604
     },
     "FPT": {
       "action": "BÁN",
@@ -64,8 +72,8 @@
         "reason": "thiếu VNSIGNAL_BACKTEST_CAPITAL nên chưa chạy backtest",
         "status": "chưa có dữ liệu"
       },
-      "change_pct": 0.0134,
-      "close": 45400.0,
+      "change_pct": -0.0176,
+      "close": 44600.0,
       "composite": -0.5,
       "confidence": 50,
       "confidence_label": "Trung bình",
@@ -73,8 +81,8 @@
       "intraday": null,
       "name": "Công ty Cổ phần FPT",
       "reasons": [
-        "Xu hướng giảm (-1.00): giá 45.400, EMA20 46.887, EMA50 49.302, EMA200 60.164.",
-        "Động lượng (-1.00): RSI14 = 42.0 (vùng yếu), MACD histogram âm.",
+        "Xu hướng giảm (-1.00): giá 44.600, EMA20 46.669, EMA50 49.118, EMA200 60.010.",
+        "Động lượng (-1.00): RSI14 = 39.4 (vùng yếu), MACD histogram âm.",
         "Khối lượng bình thường (0): bằng 0.4 lần TB 20 phiên.",
         "Chưa breakout (0): giá nằm trong vùng 44.100–49.300.",
         "Điểm tổng hợp -0.50 (MUA nếu ≥ +0,40; BÁN nếu ≤ -0,40) → BÁN."
@@ -92,38 +100,38 @@
         "warning": null
       },
       "sentiment_adjustment": 0,
-      "session_date": "2026-12-29",
+      "session_date": "2026-12-30",
       "status": "ok",
-      "stop_loss": 42206.0,
-      "take_profit": 50191.0,
+      "stop_loss": 41491.0,
+      "take_profit": 49263.0,
       "technical_confidence": 50,
       "ticker": "FPT",
-      "weight": 0.2843
+      "weight": 0.2869
     },
     "HVN": {
-      "action": "BÁN",
-      "advice": "Tín hiệu BÁN: không nên mua mới. Nếu đang nắm giữ, cân nhắc giảm hoặc thoát vị thế.",
+      "action": "GIỮ",
+      "advice": "Chưa có tín hiệu rõ ràng (GIỮ). Đang có cổ phiếu thì tiếp tục giữ và theo dõi mức cắt lỗ 17.314; chưa có thì chưa nên mua.",
       "backtest": {
         "reason": "thiếu VNSIGNAL_BACKTEST_CAPITAL nên chưa chạy backtest",
         "status": "chưa có dữ liệu"
       },
-      "change_pct": -0.0079,
+      "change_pct": 0.0,
       "close": 18950.0,
-      "composite": -0.625,
-      "confidence": 62,
-      "confidence_label": "Trung bình",
+      "composite": -0.375,
+      "confidence": 38,
+      "confidence_label": "Thấp",
       "exchange": "HOSE",
       "intraday": null,
       "name": "Tổng Công ty Hàng không Việt Nam - CTCP",
       "reasons": [
-        "Xu hướng giảm (-1.00): giá 18.950, EMA20 21.243, EMA50 21.629, EMA200 22.733.",
+        "Xu hướng giảm (-1.00): giá 18.950, EMA20 21.025, EMA50 21.524, EMA200 22.695.",
         "Động lượng (-0.50): RSI14 = 28.9 (quá bán), MACD histogram âm.",
-        "Khối lượng bình thường (0): bằng 1.0 lần TB 20 phiên.",
-        "Breakdown (-1): đóng cửa thủng đáy 20 phiên 19.100.",
-        "Điểm tổng hợp -0.62 (MUA nếu ≥ +0,40; BÁN nếu ≤ -0,40) → BÁN."
+        "Khối lượng bình thường (0): bằng 0.4 lần TB 20 phiên.",
+        "Chưa breakout (0): giá nằm trong vùng 17.800–23.450.",
+        "Điểm tổng hợp -0.38 (MUA nếu ≥ +0,40; BÁN nếu ≤ -0,40) → GIỮ."
       ],
       "scores": {
-        "breakout": -1.0,
+        "breakout": 0.0,
         "momentum": -0.5,
         "trend": -1.0,
         "volume": 0.0
@@ -135,13 +143,13 @@
         "warning": null
       },
       "sentiment_adjustment": 0,
-      "session_date": "2026-12-29",
+      "session_date": "2026-12-30",
       "status": "ok",
-      "stop_loss": 17257.0,
-      "take_profit": 21490.0,
-      "technical_confidence": 62,
+      "stop_loss": 17314.0,
+      "take_profit": 21405.0,
+      "technical_confidence": 38,
       "ticker": "HVN",
-      "weight": 0.2238
+      "weight": 0.2316
     }
   },
   "timezone": "Asia/Ho_Chi_Minh",

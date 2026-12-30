@@ -1,11 +1,11 @@
 {
   "analyst": "Han Nguyen",
-  "averageMatchValue1Month": 21371370154.761906,
-  "averageMatchVolume1Month": 982738.0,
+  "averageMatchValue1Month": 21270938386.363636,
+  "averageMatchVolume1Month": 984807.0,
   "bank": false,
   "comGroupCode": "VNINDEX",
   "comTypeCode": "CT",
-  "currentPrice": 19100.0,
+  "currentPrice": 18950.0,
   "dividendPerShareTsr": 0.0,
   "enOrganName": "Vietnam Airlines JSC",
   "enOrganShortName": "Vietnam Airlines",
@@ -24,8 +24,8 @@
   "issueShare": 3111498211,
   "listing": true,
   "listingDate": "2017-01-03T00:00:00",
-  "lowestPrice1Year": 19100.0,
-  "marketCap": 59429615830100.0,
+  "lowestPrice1Year": 17800.0,
+  "marketCap": 58962891098450.0,
   "maximumForeignPercentage": 0.3,
   "numberOfSharesMktCap": 3111498211.0,
   "organCode": "VNAIR",
@@ -37,7 +37,7 @@
     "version": "20250722"
   },
   "profile": "<div style=\"font-family: Arial; font-size: 10pt; text-align: justify\">Tổng Công ty Hàng không Việt Nam (HVN) có tiền thân là Cục Hàng không dân dụng, được thành lập vào tháng 01/1956. Hoạt động sản xuất chính của Tổng Công ty là cung cấp dịch vụ vận tải hàng không. Vietnam Airlines chính thức hoạt động theo mô hình công ty cổ phần từ năm 2015. HVN là một trong các doanh nghiệp hàng không có quy mô khai thác lớn tại Việt Nam, sở hữu đội bay hơn 100 tàu bay và mạng bay phủ rộng tại thị trường nội địa cùng nhiều tuyến quốc tế trọng điểm như Đông Bắc Á, châu Âu và Úc. Năm 2025, doanh nghiệp vận chuyển khoảng 25,6 triệu lượt khách và hơn 344 nghìn tấn hàng hóa, với hệ số sử dụng ghế duy trì quanh 82%. HVN được Niêm yết trên Sở Giao dịch Chứng khoán Thành phố Hồ Chí Minh (HOSE) từ tháng 04/2019.</div>",
-  "projectedTSRPercentage": 0.942408377,
+  "projectedTSRPercentage": 0.9577836412,
   "rating": "O-PF",
   "ratingAsOf": "22-Jul-25",
   "sector": "Travel & Leisure",
@@ -46,7 +46,7 @@
   "tag": null,
   "targetPrice": 37100.0,
   "ticker": "HVN",
-  "upsideToTargetPercent": 0.942408377,
+  "upsideToTargetPercent": 0.9577836412,
   "viOrganName": "Tổng Công ty Hàng không Việt Nam - CTCP",
   "viOrganShortName": "Vietnam Airlines"
 }
