@@ -29,6 +29,18 @@
       "publicDate": "2026-12-29T15:16:00",
       "status": "chưa chấm",
       "title": "ACV tăng vốn điều lệ hơn 12.684 tỷ đồng"
+    },
+    "6b359067829bceb32ae22b6f": {
+      "error": "API key không hợp lệ hoặc đã hết hạn (HTTP 401)",
+      "publicDate": "2026-12-30T17:06:00",
+      "status": "chưa chấm",
+      "title": "ACV: Thay đổi nhân sự"
+    },
+    "6b359067829bceb32ae22b70": {
+      "error": "API key không hợp lệ hoặc đã hết hạn (HTTP 401)",
+      "publicDate": "2026-12-30T17:05:00",
+      "status": "chưa chấm",
+      "title": "ACV: Nghị quyết Đại hội đồng cổ đông bất thường năm 2026"
     }
   },
   "ticker": "ACV"

@@ -1,21 +1,21 @@
 {
-  "digest_sent": "2026-12-30",
+  "digest_sent": "2026-12-31",
   "intraday": {
     "date": "2026-12-18",
     "sent": {}
   },
   "last_action": {
     "ACV": {
-      "action": "BÁN",
-      "date": "2026-12-30"
+      "action": "GIỮ",
+      "date": "2026-12-31"
     },
     "FPT": {
       "action": "BÁN",
-      "date": "2026-12-30"
+      "date": "2026-12-31"
     },
     "HVN": {
-      "action": "GIỮ",
-      "date": "2026-12-30"
+      "action": "BÁN",
+      "date": "2026-12-31"
     }
   }
 }
